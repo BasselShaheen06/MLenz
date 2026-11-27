@@ -34,6 +34,7 @@ class TopBar(QWidget):
 
     load_requested = pyqtSignal()
     dicom_load_requested = pyqtSignal()
+    series_load_requested = pyqtSignal()
     global_play_toggled = pyqtSignal(bool)
     tour_requested = pyqtSignal()
     reset_requested = pyqtSignal()
@@ -65,12 +66,15 @@ class TopBar(QWidget):
 
         self._load_btn = _btn_primary("Load NIfTI", T)
         self._dicom_btn = _btn_secondary("Load DICOM", T)
+        self._series_btn = _btn_secondary("Load Series", T)
         self._load_btn.setToolTip("Load .nii or .nii.gz file")
         self._dicom_btn.setToolTip("Load a single .dcm file")
+        self._series_btn.setToolTip("Load a folder of DICOM slices as one volume")
         layout.addWidget(self._load_btn)
         layout.addWidget(self._dicom_btn)
+        layout.addWidget(self._series_btn)
 
-        self._play_all_btn = _btn_secondary("▶ All", T)
+        self._play_all_btn = _btn_secondary("Play all", T)
         self._play_all_btn.setCheckable(True)
         self._play_all_btn.setToolTip("Play/Pause cine on all planes")
         self._play_all_btn.toggled.connect(self._on_play_all_toggle)
@@ -95,14 +99,15 @@ class TopBar(QWidget):
         self._tour_btn.setToolTip("Guided tour of the interface")
         layout.addWidget(self._tour_btn)
 
-        self._theme_btn = _btn_secondary("", T)
-        self._theme_btn.setFixedWidth(36)
+        self._theme_btn = _btn_secondary("Light", T)
+        self._theme_btn.setFixedWidth(56)
         self._theme_btn.setToolTip("Toggle light / dark mode")
         self._update_theme_icon()
         layout.addWidget(self._theme_btn)
 
         self._load_btn.clicked.connect(self.load_requested)
         self._dicom_btn.clicked.connect(self.dicom_load_requested)
+        self._series_btn.clicked.connect(self.series_load_requested)
         self._reset_btn.clicked.connect(self.reset_requested)
         self._tour_btn.clicked.connect(self.tour_requested)
         self._theme_btn.clicked.connect(self._on_theme)
@@ -113,6 +118,7 @@ class TopBar(QWidget):
         for widget in [
             self._load_btn,
             self._dicom_btn,
+            self._series_btn,
             self._play_all_btn,
             self._vr_cb,
             self._vr_preset_combo,
@@ -126,7 +132,7 @@ class TopBar(QWidget):
         self._play_all_btn.blockSignals(True)
         self._play_all_btn.setChecked(playing)
         self._play_all_btn.blockSignals(False)
-        self._play_all_btn.setText("⏸ All" if playing else "▶ All")
+        self._play_all_btn.setText("Pause all" if playing else "Play all")
 
     def set_vr_preset(self, name: str) -> None:
         self._vr_preset_combo.blockSignals(True)
@@ -139,6 +145,7 @@ class TopBar(QWidget):
         self.setStyleSheet(f"background:{T['panel']};")
         _apply_btn_primary(self._load_btn, T)
         _apply_btn_secondary(self._dicom_btn, T)
+        _apply_btn_secondary(self._series_btn, T)
         _apply_btn_secondary(self._play_all_btn, T)
         _apply_btn_secondary(self._reset_btn, T)
         _apply_btn_secondary(self._tour_btn, T)
@@ -151,10 +158,14 @@ class TopBar(QWidget):
         self._update_theme_icon()
 
     def _update_theme_icon(self) -> None:
-        self._theme_btn.setText("☀" if _theme.is_dark() else "🌙")
+        """Label the mode the button switches *to*."""
+        self._theme_btn.setText("Light" if _theme.is_dark() else "Dark")
+        self._theme_btn.setToolTip(
+            "Switch to light mode" if _theme.is_dark() else "Switch to dark mode"
+        )
 
     def _on_play_all_toggle(self, checked: bool) -> None:
-        self._play_all_btn.setText("⏸ All" if checked else "▶ All")
+        self._play_all_btn.setText("Pause all" if checked else "Play all")
         self.global_play_toggled.emit(checked)
 
     def tour_targets(self) -> dict[str, QWidget]:

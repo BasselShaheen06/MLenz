@@ -1,16 +1,20 @@
 """Generate a synthetic head CT for trying the viewer.
 
-MLenz ships no patient data. This writes a multi-frame DICOM whose voxels are
-already in Hounsfield units (``RescaleSlope`` 1, ``RescaleIntercept`` -1024), so
-it exercises the CT path end to end: rescale tags, HU conversion and the window
+MLenz ships no patient data. This writes a phantom whose voxels are already in
+Hounsfield units (``RescaleSlope`` 1, ``RescaleIntercept`` -1024), so it
+exercises the CT path end to end: rescale tags, HU conversion and the window
 presets.
 
-The file is a *demo*, not a conformant Enhanced CT: it stores several frames in
-a classic CT Image Storage object, which SimpleITK/GDCM read as a 3-D volume.
+Two layouts are available:
+
+* a **multi-frame DICOM** — one file, read as a 3-D volume (the default);
+* a **series folder** — one file per slice, which is how scanners normally
+  write CT, and what the *Load Series* button expects.
 
 Usage::
 
     python tools/make_sample_ct.py
+    python tools/make_sample_ct.py --series
     python tools/make_sample_ct.py --out samples/head.dcm --slices 64
 """
 
@@ -32,28 +36,8 @@ from mlenz.core.phantom import head_ct  # noqa: E402
 CT_IMAGE_STORAGE = "1.2.840.10008.5.1.4.1.1.2"
 
 
-def write_sample_ct(
-    path: str | Path,
-    size: int = 128,
-    slices: int = 48,
-    spacing: float = 1.5,
-    slice_thickness: float = 3.0,
-    seed: int = 0,
-) -> Path:
-    """Write a synthetic head CT as a multi-frame DICOM and return its path."""
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-
-    hu = head_ct(
-        size=size,
-        slices=slices,
-        spacing=spacing,
-        slice_thickness=slice_thickness,
-        seed=seed,
-    )
-    # DICOM stores unsigned integers; the intercept puts them back in HU.
-    stored = np.clip(np.round(hu) + 1024.0, 0, 4095).astype(np.uint16)
-
+def _base_dataset(path: Path, rows: int, columns: int) -> FileDataset:
+    """Create a CT dataset with the attributes every slice shares."""
     file_meta = FileMetaDataset()
     file_meta.MediaStorageSOPClassUID = CT_IMAGE_STORAGE
     file_meta.MediaStorageSOPInstanceUID = generate_uid()
@@ -69,8 +53,7 @@ def write_sample_ct(
     ds.SeriesDescription = "Synthetic head CT"
     ds.Modality = "CT"
 
-    ds.Rows, ds.Columns = size, size
-    ds.NumberOfFrames = slices
+    ds.Rows, ds.Columns = rows, columns
     ds.SamplesPerPixel = 1
     ds.PhotometricInterpretation = "MONOCHROME2"
     ds.BitsAllocated = 16
@@ -82,17 +65,83 @@ def write_sample_ct(
     ds.RescaleIntercept = -1024.0
     ds.WindowCenter = 40
     ds.WindowWidth = 80
+    ds.ImageOrientationPatient = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+    return ds
 
+
+def _stored_pixels(hu: np.ndarray) -> bytes:
+    """DICOM stores unsigned integers; the intercept puts them back in HU."""
+    stored = np.clip(np.round(hu) + 1024.0, 0, 4095).astype(np.uint16)
+    return stored.tobytes()
+
+
+def write_sample_ct(
+    path: str | Path,
+    size: int = 128,
+    slices: int = 48,
+    spacing: float = 1.5,
+    slice_thickness: float = 3.0,
+    seed: int = 0,
+) -> Path:
+    """Write the phantom as one multi-frame DICOM and return its path."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    hu = head_ct(
+        size=size,
+        slices=slices,
+        spacing=spacing,
+        slice_thickness=slice_thickness,
+        seed=seed,
+    )
+
+    ds = _base_dataset(path, size, size)
+    ds.NumberOfFrames = slices
     ds.PixelSpacing = [spacing, spacing]
     ds.SliceThickness = slice_thickness
     ds.SpacingBetweenSlices = slice_thickness
     ds.ImagePositionPatient = [0.0, 0.0, 0.0]
-    ds.ImageOrientationPatient = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
     ds.SliceLocation = 0.0
-
-    ds.PixelData = stored.tobytes()
+    ds.PixelData = _stored_pixels(hu)
     ds.save_as(str(path))
     return path
+
+
+def write_sample_ct_series(
+    directory: str | Path,
+    size: int = 128,
+    slices: int = 48,
+    spacing: float = 1.5,
+    slice_thickness: float = 3.0,
+    seed: int = 0,
+) -> Path:
+    """Write the phantom as a folder of single-slice DICOM files."""
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+
+    hu = head_ct(
+        size=size,
+        slices=slices,
+        spacing=spacing,
+        slice_thickness=slice_thickness,
+        seed=seed,
+    )
+    series_uid = generate_uid()
+
+    for index in range(slices):
+        path = directory / f"slice_{index:03d}.dcm"
+        ds = _base_dataset(path, size, size)
+        ds.SeriesInstanceUID = series_uid
+        ds.PixelSpacing = [spacing, spacing]
+        ds.SliceThickness = slice_thickness
+        ds.SpacingBetweenSlices = slice_thickness
+        # SimpleITK sorts the series by this tag, not by filename.
+        ds.ImagePositionPatient = [0.0, 0.0, float(index) * slice_thickness]
+        ds.SliceLocation = float(index) * slice_thickness
+        ds.PixelData = _stored_pixels(hu[index])
+        ds.save_as(str(path))
+
+    return directory
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -100,7 +149,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--out",
         default="samples/sample_ct_head.dcm",
-        help="output file (default: samples/sample_ct_head.dcm)",
+        help="output file, or output folder with --series",
     )
     parser.add_argument("--size", type=int, default=128, help="in-plane voxels")
     parser.add_argument("--slices", type=int, default=48, help="axial slices")
@@ -108,18 +157,38 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--slice-thickness", type=float, default=3.0, help="mm between slices"
     )
+    parser.add_argument(
+        "--series",
+        action="store_true",
+        help="write a folder of slices instead of one multi-frame file",
+    )
     args = parser.parse_args(argv)
 
-    path = write_sample_ct(
-        args.out,
-        size=args.size,
-        slices=args.slices,
-        spacing=args.spacing,
-        slice_thickness=args.slice_thickness,
-    )
-    megabytes = path.stat().st_size / 1_048_576
-    print(f"wrote {path}  ({megabytes:.1f} MB)")
-    print("Open it in MLenz with Load DICOM, then pick a preset (Brain, Bone, Lung).")
+    if args.series:
+        out = args.out
+        if out.endswith(".dcm"):
+            out = str(Path(out).with_suffix(""))
+        path = write_sample_ct_series(
+            out,
+            size=args.size,
+            slices=args.slices,
+            spacing=args.spacing,
+            slice_thickness=args.slice_thickness,
+        )
+        print(f"wrote {args.slices} slices to {path}")
+        print("Open the folder in MLenz with Load Series.")
+    else:
+        path = write_sample_ct(
+            args.out,
+            size=args.size,
+            slices=args.slices,
+            spacing=args.spacing,
+            slice_thickness=args.slice_thickness,
+        )
+        megabytes = path.stat().st_size / 1_048_576
+        print(f"wrote {path}  ({megabytes:.1f} MB)")
+        print("Open it in MLenz with Load DICOM.")
+    print("Then pick a preset (Brain, Bone, Lung) under any plane.")
     return 0
 
 

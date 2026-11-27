@@ -32,6 +32,7 @@ from PyQt5.QtWidgets import (
     QLabel,
     QPushButton,
     QSlider,
+    QStyle,
     QVBoxLayout,
     QWidget,
 )
@@ -189,7 +190,8 @@ class SliceViewport(QWidget):
         r1 = QHBoxLayout()
         r1.setSpacing(4)
 
-        self._play_btn = _small_btn("▶", T)
+        self._play_btn = _small_btn("", T)
+        self._play_btn.setIcon(self._media_icon(False))
         self._play_btn.setFixedWidth(28)
         self._play_btn.setToolTip("Play/Pause cine through slices")
         self._play_btn.clicked.connect(self._toggle_play)
@@ -234,7 +236,7 @@ class SliceViewport(QWidget):
         self._preset_combo.currentTextChanged.connect(self._on_preset_changed)
         r2.addWidget(self._preset_combo)
 
-        self._annot_btn = _small_btn("✏ Annotate", T)
+        self._annot_btn = _small_btn("Annotate", T)
         self._annot_btn.setCheckable(True)
         self._annot_btn.setToolTip(
             "Toggle annotation mode — click and drag to draw"
@@ -242,12 +244,12 @@ class SliceViewport(QWidget):
         self._annot_btn.toggled.connect(self._on_annot_toggle)
         r2.addWidget(self._annot_btn)
 
-        self._clear_btn = _small_btn("🗑 Clear", T)
+        self._clear_btn = _small_btn("Clear", T)
         self._clear_btn.setToolTip("Remove all annotations from this plane")
         self._clear_btn.clicked.connect(self.clear_annotations)
         r2.addWidget(self._clear_btn)
 
-        self._save_btn = _small_btn("💾 Save", T)
+        self._save_btn = _small_btn("Save", T)
         self._save_btn.setToolTip("Export viewport (image + annotations) as PNG")
         self._save_btn.clicked.connect(self._save_annotated)
         r2.addWidget(self._save_btn)
@@ -284,7 +286,12 @@ class SliceViewport(QWidget):
 
     def set_playing(self, playing: bool) -> None:
         self._playing = playing
-        self._play_btn.setText("⏸" if playing else "▶")
+        self._play_btn.setIcon(self._media_icon(playing))
+
+    def _media_icon(self, playing: bool):
+        """Play/pause from the platform theme — no emoji, no missing glyphs."""
+        standard = QStyle.SP_MediaPause if playing else QStyle.SP_MediaPlay
+        return self.style().standardIcon(standard)
 
     def window_level(self) -> tuple[float, float]:
         return self._l_slider.value() / 100.0, self._w_slider.value() / 100.0
@@ -426,13 +433,13 @@ class SliceViewport(QWidget):
         vb = self._pg_view.getView()
         if checked:
             self._status_lbl.setText("Drawing mode")
-            self._annot_btn.setText("✏ Drawing")
+            self._annot_btn.setText("Drawing")
             vb.setCursor(QCursor(Qt.CrossCursor))
             self._vline.setMovable(False)
             self._hline.setMovable(False)
         else:
             self._status_lbl.setText("")
-            self._annot_btn.setText("✏ Annotate")
+            self._annot_btn.setText("Annotate")
             vb.setCursor(QCursor(Qt.ArrowCursor))
             self._vline.setMovable(True)
             self._hline.setMovable(True)
@@ -509,7 +516,7 @@ class SliceViewport(QWidget):
             return
         pixmap = self._pg_view.grab()
         if pixmap.save(path):
-            self._status_lbl.setText("Saved ✓")
+            self._status_lbl.setText("Saved")
         else:
             self._status_lbl.setText("Save failed")
 

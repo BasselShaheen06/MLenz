@@ -9,10 +9,10 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from mlenz.core.loader import load_single_dicom
+from mlenz.core.loader import load_dicom_series, load_single_dicom
 from mlenz.core.phantom import AIR, BRAIN, head_ct
 from mlenz.core.windowing import get_preset, is_ct, to_hounsfield, window
-from tools.make_sample_ct import write_sample_ct
+from tools.make_sample_ct import write_sample_ct, write_sample_ct_series
 
 # ---------------------------------------------------------------------------
 # The phantom itself
@@ -90,6 +90,43 @@ def test_sample_ct_uses_slice_thickness_for_through_plane_spacing(tmp_path):
 
     assert volume.spacing[2] == pytest.approx(3.0)
     assert volume.physical_extent[0] == pytest.approx(12 * 3.0)
+
+
+# ---------------------------------------------------------------------------
+# The written series
+# ---------------------------------------------------------------------------
+
+
+def test_sample_series_keeps_the_modality(tmp_path):
+    """An assembled series carries no tags of its own; slice 0 has to supply them."""
+    folder = write_sample_ct_series(tmp_path / "series", size=64, slices=8)
+
+    volume = load_dicom_series(folder)
+
+    assert is_ct(volume)
+    assert volume.rescale_applied is True
+    assert volume.data.shape == (8, 64, 64)
+
+
+def test_sample_series_uses_image_positions_for_spacing(tmp_path):
+    folder = write_sample_ct_series(
+        tmp_path / "series", size=64, slices=8, slice_thickness=2.5
+    )
+
+    volume = load_dicom_series(folder)
+
+    assert volume.spacing[2] == pytest.approx(2.5)
+    assert volume.physical_extent[0] == pytest.approx(8 * 2.5)
+
+
+def test_series_and_multi_frame_describe_the_same_volume(tmp_path):
+    single = load_single_dicom(write_sample_ct(tmp_path / "ct.dcm", size=64, slices=8))
+    folder = write_sample_ct_series(tmp_path / "series", size=64, slices=8)
+    series = load_dicom_series(folder)
+
+    assert series.data.shape == single.data.shape
+    assert series.spacing == pytest.approx(single.spacing)
+    assert np.allclose(series.data, single.data, atol=1e-6)
 
 
 def test_brain_preset_separates_the_lesion_from_parenchyma(tmp_path):

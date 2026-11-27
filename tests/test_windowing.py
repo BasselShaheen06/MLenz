@@ -19,6 +19,7 @@ from mlenz.core.windowing import (
     get_preset,
     has_rescale,
     is_ct,
+    looks_like_ct,
     rescale,
     to_hounsfield,
     to_normalised_window,
@@ -177,6 +178,25 @@ def test_is_ct_and_has_rescale_describe_the_headers():
 
     assert is_ct(ct) and has_rescale(ct)
     assert not is_ct(mr) and not has_rescale(mr)
+
+
+def test_looks_like_ct_trusts_a_dicom_modality():
+    assert looks_like_ct(_ct_volume([0.0]))
+    assert looks_like_ct(_volume([0.0], -1024.0, 3071.0, modality=None))
+
+
+def test_looks_like_ct_recognises_a_converted_ct_by_its_range():
+    """dcm2niix drops the modality but keeps the Hounsfield values."""
+    converted = _volume([0.0], -1024.0, 2000.0, modality=None, meta={})
+
+    assert looks_like_ct(converted)
+
+
+def test_looks_like_ct_leaves_an_mr_volume_alone():
+    """Anatomical MR never reaches air: its range starts near zero."""
+    mr = _volume([0.0], 0.0, 1200.0, modality="MR", meta={})
+
+    assert not looks_like_ct(mr)
 
 
 def test_hounsfield_survives_a_real_dicom_round_trip(tmp_path):

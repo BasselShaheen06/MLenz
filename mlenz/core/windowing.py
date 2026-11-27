@@ -110,6 +110,23 @@ def has_rescale(volume: VolumeData) -> bool:
     return _TAG_SLOPE in volume.meta or _TAG_INTERCEPT in volume.meta
 
 
+def looks_like_ct(volume: VolumeData) -> bool:
+    """Best guess at whether a volume's values are Hounsfield units.
+
+    DICOM states the modality outright, so a real series needs no guessing.
+    NIfTI does not: a CT converted to NIfTI keeps its HU values but loses the
+    tag. Rather than hide the presets from those files, fall back to the
+    intensity range — air inside a CT field of view sits near -1000 HU, and no
+    anatomical MR contrast reaches that far below zero.
+
+    This is only used to *offer* presets in a dropdown, never to apply one
+    automatically.
+    """
+    if is_ct(volume) or has_rescale(volume):
+        return True
+    return volume.raw_min <= -200.0 and volume.raw_max >= 400.0
+
+
 def to_hounsfield(volume: VolumeData) -> np.ndarray:
     """Convert a CT volume to Hounsfield units.
 

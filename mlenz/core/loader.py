@@ -132,10 +132,14 @@ def load_dicom_series(directory: str | Path) -> VolumeData:
     # Use the first series found
     file_names = reader.GetGDCMSeriesFileNames(str(directory), series_ids[0])
     reader.SetFileNames(file_names)
+    # The assembled volume carries no metadata at all; per-slice tags are only
+    # collected when this is enabled, and without them modality and rescale
+    # tags are lost.
+    reader.MetaDataDictionaryArrayUpdateOn()
 
     try:
         image = reader.Execute()
-        meta = _get_meta(image)
+        meta = _series_meta(reader)
         image = _apply_slice_spacing(image, meta)
         image, orientation = _orient_image(image)
         array = sitk.GetArrayFromImage(image)
@@ -315,6 +319,25 @@ def _apply_slice_spacing(image: sitk.Image, meta: dict[str, str]) -> sitk.Image:
             image.SetSpacing((sx, sy, float(value)))
             return image
     return image
+
+
+def _series_meta(
+    reader: sitk.ImageSeriesReader, slice_index: int = 0
+) -> dict[str, str]:
+    """Collect the tags of one slice of a series.
+
+    ``ImageSeriesReader`` keeps metadata per slice, not on the volume, and only
+    after ``MetaDataDictionaryArrayUpdateOn()``. Slice 0 is representative for
+    the series — modality, rescale and patient tags do not change between
+    slices.
+    """
+    try:
+        return {
+            key: reader.GetMetaData(slice_index, key)
+            for key in reader.GetMetaDataKeys(slice_index)
+        }
+    except Exception:
+        return {}
 
 
 def _meta_float(meta: dict[str, str], key: str) -> float | None:

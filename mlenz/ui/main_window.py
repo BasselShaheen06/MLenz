@@ -38,13 +38,17 @@ try:
 except ImportError:
     _VTK_QT_AVAILABLE = False
 
-from mlenz.core.loader import VolumeData, guess_loader, load_single_dicom
+from mlenz.core.loader import (
+    VolumeData,
+    guess_loader,
+    load_dicom_series,
+    load_single_dicom,
+)
 from mlenz.core.renderer import VolumeRenderer
 from mlenz.core.windowing import (
     PRESETS,
     get_preset,
-    has_rescale,
-    is_ct,
+    looks_like_ct,
     to_normalised_window,
 )
 from mlenz.ui.controls import TopBar
@@ -282,6 +286,7 @@ class MainWindow(QMainWindow):
     def _wire_signals(self):
         self._top_bar.load_requested.connect(self._load_nifti)
         self._top_bar.dicom_load_requested.connect(self._load_dicom)
+        self._top_bar.series_load_requested.connect(self._load_series)
         self._top_bar.global_play_toggled.connect(self._on_global_play_toggled)
         self._top_bar.tour_requested.connect(self._start_tour)
         self._top_bar.reset_requested.connect(self._reset)
@@ -372,6 +377,23 @@ class MainWindow(QMainWindow):
             name,
             lambda: load_single_dicom(path),
             f"Loading DICOM file {name} …",
+        )
+
+    def _load_series(self):
+        if self._loading:
+            return
+        from PyQt5.QtWidgets import QFileDialog
+
+        directory = QFileDialog.getExistingDirectory(
+            self, "Open a folder of DICOM slices", ""
+        )
+        if not directory:
+            return
+        name = Path(directory).name
+        self._start_load(
+            name,
+            lambda: load_dicom_series(directory),
+            f"Loading DICOM series {name} …",
         )
 
     def _on_load_finished(self, volume: VolumeData, name: str):
@@ -571,7 +593,7 @@ class MainWindow(QMainWindow):
     def _setup_presets(self) -> None:
         """Offer HU presets only where they mean something — on CT."""
         volume = self._volume_data
-        usable = volume is not None and (is_ct(volume) or has_rescale(volume))
+        usable = volume is not None and looks_like_ct(volume)
         names = [p.name for p in PRESETS] if usable else []
         for vp in self._vp:
             vp.set_presets(names)
