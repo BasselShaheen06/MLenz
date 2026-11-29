@@ -9,6 +9,9 @@ from __future__ import annotations
 import sys
 
 from mlenz import __version__
+from mlenz.log import configure, get_logger
+
+log = get_logger("app")
 
 
 def main() -> int:
@@ -18,6 +21,9 @@ def main() -> int:
     from PySide6.QtWidgets import QApplication
 
     from mlenz.ui.main_window import MainWindow
+
+    log_path = configure()
+    log.info("MLenz %s starting; log file: %s", __version__, log_path)
 
     app = QApplication(sys.argv)
     app.setApplicationName("MLenz")

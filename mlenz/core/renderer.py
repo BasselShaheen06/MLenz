@@ -23,7 +23,7 @@ from vtkmodules.util import numpy_support
 # Transfer function presets
 # ---------------------------------------------------------------------------
 
-PRESETS: dict[str, dict] = {
+TRANSFER_FUNCTIONS: dict[str, dict] = {
     "mri_default": {
         # (intensity, R, G, B)
         "color": [(0.0, 0.0, 0.0, 0.0),
@@ -144,10 +144,10 @@ class VolumeRenderer:
         Raises:
             KeyError: If the preset name is not recognised.
         """
-        if name not in PRESETS:
+        if name not in TRANSFER_FUNCTIONS:
             raise KeyError(
                 f"Unknown preset '{name}'. "
-                f"Available: {list(PRESETS.keys())}"
+                f"Available: {list(TRANSFER_FUNCTIONS.keys())}"
             )
         self._current_preset = name
         if self._data is not None:
@@ -155,7 +155,7 @@ class VolumeRenderer:
 
     def preset_names(self) -> list[str]:
         """Return available transfer function preset names."""
-        return list(PRESETS.keys())
+        return list(TRANSFER_FUNCTIONS.keys())
 
     def show_standalone(self) -> None:
         """
@@ -211,7 +211,7 @@ class VolumeRenderer:
 
     def _apply_preset(self, name: str) -> None:
         """Build and apply color and opacity transfer functions from preset."""
-        preset = PRESETS[name]
+        preset = TRANSFER_FUNCTIONS[name]
 
         color_fn = vtk.vtkColorTransferFunction()
         for intensity, r, g, b in preset["color"]:

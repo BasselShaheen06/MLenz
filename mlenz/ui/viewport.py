@@ -39,9 +39,11 @@ from PySide6.QtWidgets import (
 )
 
 from mlenz.core.geometry import aspect_scale
+from mlenz.log import get_logger
 from mlenz.ui.theme import ThemeManager
 
 _theme = ThemeManager()
+log = get_logger("viewport")
 
 pg.setConfigOptions(imageAxisOrder="row-major", antialias=True)
 
@@ -80,6 +82,7 @@ class SliceViewport(QWidget):
         self._current_stroke: list[QPointF]       = []
         self._slice_annots: dict[int, list[pg.PlotDataItem]] = {}
         self._current_slice = 0
+        self._cmap_cache: dict[str, object] = {}
 
         T = _theme.palette()
         self.setStyleSheet(f"background:{T['surface']}; border:none;")
@@ -359,15 +362,29 @@ class SliceViewport(QWidget):
         self._pg_view.setImage(
             data, autoRange=False, autoLevels=False, levels=(0.0, 1.0)
         )
-        try:
-            cmap = pg.colormap.get(colormap, source="matplotlib")
-            self._pg_view.setColorMap(cmap)
-        except Exception:
-            self._pg_view.setColorMap(
-                pg.colormap.get("gray", source="matplotlib")
-            )
+        self._pg_view.setColorMap(self._colormap(colormap))
         self.set_crosshair(crosshair_x, crosshair_y)
         self._apply_aspect(pixel_spacing)
+
+    def _colormap(self, name: str):
+        """Return a colormap by name, building each one only once.
+
+        ``display()`` runs on every slice change; looking the colormap up each
+        time rebuilds a matplotlib LUT several times per second. An unknown
+        name falls back to gray with a warning instead of failing silently.
+        """
+        cached = self._cmap_cache.get(name)
+        if cached is not None:
+            return cached
+        try:
+            cmap = pg.colormap.get(name, source="matplotlib")
+        except (KeyError, ValueError):
+            # matplotlib reports an unknown name as ValueError, pyqtgraph's
+            # own sources as KeyError.
+            log.warning("unknown colormap %r, using gray", name)
+            cmap = pg.colormap.get("gray", source="matplotlib")
+        self._cmap_cache[name] = cmap
+        return cmap
 
     def _apply_aspect(self, pixel_spacing: tuple[float, float]) -> None:
         """Scale horizontally so voxels keep their physical proportions.
@@ -385,16 +402,24 @@ class SliceViewport(QWidget):
     def reset_zoom(self) -> None:
         self._pg_view.autoRange()
 
+    def pan(self, dx: float, dy: float) -> None:
+        """Shift the visible region by ``dx``/``dy`` in image coordinates.
+
+        The window drives this from the arrow keys; keeping it here means the
+        viewport's pyqtgraph internals stay private.
+        """
+        view = self._pg_view.getView()
+        x_range, y_range = view.viewRange()
+        view.setXRange(x_range[0] + dx, x_range[1] + dx, padding=0)
+        view.setYRange(y_range[0] + dy, y_range[1] + dy, padding=0)
+
     def clear_annotations(self) -> None:
         for items in self._slice_annots.values():
             for item in items:
                     if item.scene() is not None:
                         self._pg_view.removeItem(item)
-        if self._live_item is not None:
-            try:
-                self._pg_view.removeItem(self._live_item)
-            except Exception:
-                pass
+        if self._live_item is not None and self._live_item.scene() is not None:
+            self._pg_view.removeItem(self._live_item)
         self._annot_items.clear()
         self._slice_annots.clear()
         self._live_item = None
@@ -422,6 +447,7 @@ class SliceViewport(QWidget):
         )
         self._slider.setStyleSheet(_slider_style(T))
         self._cmap_combo.setStyleSheet(_combo_style(T))
+        self._preset_combo.setStyleSheet(_combo_style(T))
         for btn in [self._play_btn, self._annot_btn,
                     self._clear_btn, self._save_btn]:
             btn.setStyleSheet(_small_btn_style(T))
@@ -481,11 +507,9 @@ class SliceViewport(QWidget):
             self._slice_annots.setdefault(self._current_slice, []).append(
                 self._live_item
             )
-        elif self._live_item is not None:
-            try:
-                self._pg_view.removeItem(self._live_item)
-            except Exception:
-                pass
+        elif self._live_item is not None and self._live_item.scene() is not None:
+            # A single click produces no stroke; drop the item it created.
+            self._pg_view.removeItem(self._live_item)
         self._live_item = None
         self._current_stroke.clear()
         self._refresh_annotations_visibility()

@@ -26,9 +26,6 @@ from mlenz.ui.theme import ThemeManager
 
 _theme = ThemeManager()
 
-VR_PRESETS = ["mri_default", "bone", "angio", "pet"]
-
-
 class TopBar(QWidget):
     """Top bar for global actions and rendering toggles."""
 
@@ -42,8 +39,11 @@ class TopBar(QWidget):
     vr_visibility_changed = Signal(bool)
     vr_preset_changed = Signal(str)
 
-    def __init__(self, parent=None):
+    def __init__(self, preset_names: list[str] | None = None, parent=None):
         super().__init__(parent)
+        # Supplied by the window from the renderer itself, so adding a
+        # transfer function does not require editing a second list.
+        self._preset_names = list(preset_names or [])
         self._build()
 
     def _build(self) -> None:
@@ -87,7 +87,7 @@ class TopBar(QWidget):
         self._vr_cb.setToolTip("Toggle 3D volume view")
         layout.addWidget(self._vr_cb)
 
-        self._vr_preset_combo = _combo(VR_PRESETS, T)
+        self._vr_preset_combo = _combo(self._preset_names, T)
         self._vr_preset_combo.setToolTip("Transfer function preset")
         layout.addWidget(self._vr_preset_combo)
 

@@ -19,7 +19,6 @@ from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import (
     QApplication,
     QGridLayout,
@@ -51,12 +50,14 @@ from mlenz.core.windowing import (
     looks_like_ct,
     to_normalised_window,
 )
+from mlenz.log import get_logger
 from mlenz.ui.controls import TopBar
 from mlenz.ui.theme import ThemeManager
 from mlenz.ui.tour import TourOverlay, TourStep
 from mlenz.ui.viewport import SliceViewport
 
 _theme = ThemeManager()
+log = get_logger("ui")
 
 # Plane indices
 AXIAL    = 0
@@ -80,6 +81,7 @@ class MainWindow(QMainWindow):
             (0.5, 1.0), (0.5, 1.0), (0.5, 1.0)
         ]                              # [(center, width)] per plane
         self._colormaps: list[str] = ["gray", "gray", "gray"]
+        self._active_plane = AXIAL   # the plane arrow keys pan
 
         # Render caching + update throttling
         self._slice_cache: OrderedDict[tuple[int, int], np.ndarray] = OrderedDict()
@@ -137,7 +139,7 @@ class MainWindow(QMainWindow):
         root_lay.setSpacing(0)
 
         # Top bar
-        self._top_bar = TopBar()
+        self._top_bar = TopBar(self._renderer.preset_names())
         root_lay.addWidget(self._top_bar)
 
         # Content row
@@ -198,11 +200,11 @@ class MainWindow(QMainWindow):
         overlay_lay = QVBoxLayout(self._loading_overlay)
         overlay_lay.setContentsMargins(0, 0, 0, 0)
         overlay_lay.setAlignment(Qt.AlignCenter)
-        overlay_label = QLabel("Loading volume…")
-        overlay_label.setStyleSheet(
+        self._loading_label = QLabel("Loading volume…")
+        self._loading_label.setStyleSheet(
             f"color:{T['text']}; font-size:14px; font-weight:600;"
         )
-        overlay_lay.addWidget(overlay_label)
+        overlay_lay.addWidget(self._loading_label)
 
         # 2×2 grid: [Axial | Sagittal] / [Coronal | VTK]
         self._grid = QGridLayout()
@@ -225,20 +227,20 @@ class MainWindow(QMainWindow):
         vtk_lay.setContentsMargins(0, 0, 0, 0)
 
         # Title bar for VTK panel
-        vtk_bar = QWidget()
-        vtk_bar.setFixedHeight(24)
-        vtk_bar.setStyleSheet(
+        self._vtk_bar = QWidget()
+        self._vtk_bar.setFixedHeight(24)
+        self._vtk_bar.setStyleSheet(
             f"background:{T['panel']}; border-bottom:1px solid {T['border']};"
         )
-        vtk_bar_lay = QHBoxLayout(vtk_bar)
+        vtk_bar_lay = QHBoxLayout(self._vtk_bar)
         vtk_bar_lay.setContentsMargins(10, 0, 10, 0)
-        vtk_lbl = QLabel("3D Volume")
-        vtk_lbl.setStyleSheet(
+        self._vtk_lbl = QLabel("3D Volume")
+        self._vtk_lbl.setStyleSheet(
             f"color:{T['accent']}; font-size:11px; font-weight:700; "
             "background:transparent;"
         )
-        vtk_bar_lay.addWidget(vtk_lbl)
-        vtk_lay.addWidget(vtk_bar)
+        vtk_bar_lay.addWidget(self._vtk_lbl)
+        vtk_lay.addWidget(self._vtk_bar)
 
         # Embed QVTKRenderWindowInteractor if available
         if _VTK_QT_AVAILABLE:
@@ -474,10 +476,13 @@ class MainWindow(QMainWindow):
         """Slider moved on one of the viewports."""
         sender = self.sender()
         if sender is self._vp[AXIAL]:
+            self._active_plane = AXIAL
             self._crosshair[2] = value
         elif sender is self._vp[CORONAL]:
+            self._active_plane = CORONAL
             self._crosshair[1] = value
         elif sender is self._vp[SAGITTAL]:
+            self._active_plane = SAGITTAL
             self._crosshair[0] = value
         self._prefetch_neighbors()
         self._schedule_update()
@@ -488,6 +493,7 @@ class MainWindow(QMainWindow):
             return
         vol = self._volume
         z, vy, vx = vol.shape
+        self._active_plane = plane
 
         if plane == AXIAL:
             self._crosshair[0] = int(np.clip(x, 0, vx - 1))
@@ -554,10 +560,12 @@ class MainWindow(QMainWindow):
         )
 
     def _schedule_update(self) -> None:
-        if not self._update_timer.isActive():
-            self._update_timer.start()
-        else:
-            self._update_timer.start()
+        """Coalesce rapid changes into one repaint.
+
+        ``start()`` on a running timer restarts it, which is what a burst of
+        slider events needs.
+        """
+        self._update_timer.start()
 
     def _get_slice(self, plane: int, index: int) -> np.ndarray:
         key = (plane, index)
@@ -773,29 +781,23 @@ class MainWindow(QMainWindow):
     # =========================================================================
 
     def keyPressEvent(self, event):
-        step = 10
-        key  = event.key()
-        if key == Qt.Key_Left:
-            self._pan_focused(-step, 0)
-        elif key == Qt.Key_Right:
-            self._pan_focused(step, 0)
-        elif key == Qt.Key_Up:
-            self._pan_focused(0, -step)
-        elif key == Qt.Key_Down:
-            self._pan_focused(0, step)
+        """Arrow keys pan the active plane; everything else keeps working.
 
-    def _pan_focused(self, dx: int, dy: int):
-        """Pan whichever viewport the mouse is over (pyqtgraph ViewBox)."""
-        widget_under = QApplication.widgetAt(QCursor.pos())
-        if widget_under is None:
+        The previous version never forwarded unhandled keys, so arrow keys
+        stopped reaching sliders and combo boxes.
+        """
+        step = 10
+        moves = {
+            Qt.Key_Left: (-step, 0),
+            Qt.Key_Right: (step, 0),
+            Qt.Key_Up: (0, -step),
+            Qt.Key_Down: (0, step),
+        }
+        if self._volume is not None and event.key() in moves:
+            self._vp[self._active_plane].pan(*moves[event.key()])
+            event.accept()
             return
-        for vp in self._vp:
-            if widget_under is vp or vp.isAncestorOf(widget_under):
-                view = vp._pg_view.getView()
-                vr = view.viewRange()           # [[xmin,xmax],[ymin,ymax]]
-                view.setXRange(vr[0][0] + dx, vr[0][1] + dx, padding=0)
-                view.setYRange(vr[1][0] + dy, vr[1][1] + dy, padding=0)
-                return
+        super().keyPressEvent(event)
 
     # =========================================================================
     # Theme
@@ -814,6 +816,16 @@ class MainWindow(QMainWindow):
             f"font-size:11px; border-top:1px solid {T['border']};"
         )
         self._loading_overlay.setStyleSheet(f"background:{T['overlay_bg']};")
+        self._loading_label.setStyleSheet(
+            f"color:{T['text']}; font-size:14px; font-weight:600;"
+        )
+        self._vtk_bar.setStyleSheet(
+            f"background:{T['panel']}; border-bottom:1px solid {T['border']};"
+        )
+        self._vtk_lbl.setStyleSheet(
+            f"color:{T['accent']}; font-size:11px; font-weight:700; "
+            "background:transparent;"
+        )
         self._top_bar.apply_theme()
         for vp in self._vp:
             vp.apply_theme()
@@ -861,4 +873,7 @@ class LoadWorker(QObject):
             volume = self._loader_fn()
             self.finished.emit(volume, self._source_name)
         except Exception as exc:
+            # Boundary of a worker thread: an exception escaping here would
+            # take down the event loop, so it is logged and reported instead.
+            log.exception("could not load %s", self._source_name)
             self.failed.emit(str(exc))

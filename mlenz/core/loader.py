@@ -284,7 +284,7 @@ def _get_meta(image: sitk.Image) -> dict[str, str]:
     """
     try:
         return {key: image.GetMetaData(key) for key in image.GetMetaDataKeys()}
-    except Exception:
+    except RuntimeError:
         return {}
 
 
@@ -336,7 +336,9 @@ def _series_meta(
             key: reader.GetMetaData(slice_index, key)
             for key in reader.GetMetaDataKeys(slice_index)
         }
-    except Exception:
+    except RuntimeError:
+        # A series with no readable slices: SimpleITK reports this as a
+        # runtime error, and an empty dict is the honest answer.
         return {}
 
 
@@ -357,5 +359,7 @@ def _orient_image(image: sitk.Image, desired: str = "LPS") -> tuple[sitk.Image, 
         orienter.SetDesiredCoordinateOrientation(desired)
         oriented = orienter.Execute(image)
         return oriented, desired
-    except Exception:
+    except RuntimeError:
+        # No orientation information (plain NIfTI, unusual DICOM): keep the
+        # axes as the reader produced them.
         return image, "native"
