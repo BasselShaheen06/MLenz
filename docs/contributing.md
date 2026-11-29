@@ -2,7 +2,7 @@
 
 ## Before you start
 
-Open an issue first — use the templates:
+Open an issue first â€” use the templates:
 
 - [Bug report](https://github.com/BasselShaheen06/MLenz/issues/new?template=bug_report.md)
 - [Feature request](https://github.com/BasselShaheen06/MLenz/issues/new?template=feature_request.md)
@@ -18,9 +18,9 @@ pip install -r requirements.txt
 pip install -r requirements-dev.txt
 ```
 
-## Hard boundary — never cross this
+## Hard boundary â€” never cross this
 
-`core/` modules must **never** import `PyQt5`, `pyqtgraph`, or `matplotlib`.
+`core/` modules must **never** import `PySide6`, `pyqtgraph`, or `matplotlib`.
 They take a path or numpy array, return a `VolumeData` or numpy array.
 No side effects.
 
@@ -28,7 +28,7 @@ No side effects.
 
 Add a loader function to `core/loader.py` and add the extension to
 `guess_loader()`. SimpleITK supports most formats (`.mhd`, `.nrrd`,
-`.mha`, `.vtk`) without extra code — just let it fall through to the
+`.mha`, `.vtk`) without extra code â€” just let it fall through to the
 SimpleITK fallback.
 
 ## Code standards
@@ -36,7 +36,7 @@ SimpleITK fallback.
 - Type hints on all public functions
 - Google-style docstrings
 - `ruff check .` must pass before committing
-- Run `pytest` — all tests must pass
+- Run `pytest` â€” all tests must pass
 
 ## Commit messages
 

@@ -18,9 +18,9 @@ from collections import OrderedDict
 from pathlib import Path
 
 import numpy as np
-from PyQt5.QtCore import QObject, Qt, QThread, QTimer, pyqtSignal
-from PyQt5.QtGui import QCursor
-from PyQt5.QtWidgets import (
+from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal
+from PySide6.QtGui import QCursor
+from PySide6.QtWidgets import (
     QApplication,
     QGridLayout,
     QHBoxLayout,
@@ -328,7 +328,7 @@ class MainWindow(QMainWindow):
         self._load_thread.start()
 
     def _load_nifti(self):
-        from PyQt5.QtWidgets import QFileDialog
+        from PySide6.QtWidgets import QFileDialog
         path, _ = QFileDialog.getOpenFileName(
             self, "Open NIfTI file", "",
             "NIfTI files (*.nii *.nii.gz);;All files (*)",
@@ -358,7 +358,7 @@ class MainWindow(QMainWindow):
         )
 
     def _load_dicom(self):
-        from PyQt5.QtWidgets import QFileDialog
+        from PySide6.QtWidgets import QFileDialog
         path, _ = QFileDialog.getOpenFileName(
             self, "Open DICOM file", "",
             "DICOM files (*.dcm);;All files (*)",
@@ -382,7 +382,7 @@ class MainWindow(QMainWindow):
     def _load_series(self):
         if self._loading:
             return
-        from PyQt5.QtWidgets import QFileDialog
+        from PySide6.QtWidgets import QFileDialog
 
         directory = QFileDialog.getExistingDirectory(
             self, "Open a folder of DICOM slices", ""
@@ -848,8 +848,8 @@ class MainWindow(QMainWindow):
 
 
 class LoadWorker(QObject):
-    finished = pyqtSignal(object, str)
-    failed = pyqtSignal(str)
+    finished = Signal(object, str)
+    failed = Signal(str)
 
     def __init__(self, loader_fn, source_name: str):
         super().__init__()

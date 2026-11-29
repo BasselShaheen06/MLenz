@@ -11,8 +11,8 @@ All terminology follows radiological convention:
 
 from __future__ import annotations
 
-from PyQt5.QtCore import pyqtSignal
-from PyQt5.QtWidgets import (
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFrame,
@@ -32,15 +32,15 @@ VR_PRESETS = ["mri_default", "bone", "angio", "pet"]
 class TopBar(QWidget):
     """Top bar for global actions and rendering toggles."""
 
-    load_requested = pyqtSignal()
-    dicom_load_requested = pyqtSignal()
-    series_load_requested = pyqtSignal()
-    global_play_toggled = pyqtSignal(bool)
-    tour_requested = pyqtSignal()
-    reset_requested = pyqtSignal()
-    theme_toggled = pyqtSignal()
-    vr_visibility_changed = pyqtSignal(bool)
-    vr_preset_changed = pyqtSignal(str)
+    load_requested = Signal()
+    dicom_load_requested = Signal()
+    series_load_requested = Signal()
+    global_play_toggled = Signal(bool)
+    tour_requested = Signal()
+    reset_requested = Signal()
+    theme_toggled = Signal()
+    vr_visibility_changed = Signal(bool)
+    vr_preset_changed = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)

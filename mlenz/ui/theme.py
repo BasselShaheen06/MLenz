@@ -10,8 +10,8 @@ this is clinical convention, not a style choice.
 
 from __future__ import annotations
 
-from PyQt5.QtCore import QSettings
-from PyQt5.QtGui import QPalette
+from PySide6.QtCore import QSettings
+from PySide6.QtGui import QPalette
 
 DARK: dict[str, str] = {
     "bg":          "#0A1515",
@@ -63,7 +63,7 @@ class ThemeManager:
         if saved in ("light", "dark"):
             self.current = saved
         else:
-            from PyQt5.QtWidgets import QApplication
+            from PySide6.QtWidgets import QApplication
             app = QApplication.instance()
             if app:
                 bg = app.palette().color(QPalette.Window)

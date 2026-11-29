@@ -10,7 +10,7 @@ requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "Bassel Shaheen", email = "bassel.abdelmonem06@eng-st.cu.edu.eg" }]
 dependencies = [
-    "PyQt5>=5.15",
+    "PySide6>=6.6",
     "pyqtgraph>=0.13",
     "matplotlib>=3.7",
     "SimpleITK>=2.3",

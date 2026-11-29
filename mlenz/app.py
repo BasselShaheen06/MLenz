@@ -15,7 +15,7 @@ def main() -> int:
     """Start the MLenz desktop application and return the Qt exit code."""
     # Imported lazily so the package can be imported without a display
     # (tests, CLI introspection) and without paying the Qt/VTK import cost.
-    from PyQt5.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication
 
     from mlenz.ui.main_window import MainWindow
 
@@ -26,7 +26,7 @@ def main() -> int:
 
     window = MainWindow()
     window.show()
-    return app.exec_()
+    return app.exec()
 
 
 if __name__ == "__main__":

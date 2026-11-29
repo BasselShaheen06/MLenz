@@ -1,1 +1,1 @@
-"""PyQt5 user interface for MLenz."""
+"""Qt user interface for MLenz, built on PySide6."""

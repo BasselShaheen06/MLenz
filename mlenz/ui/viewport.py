@@ -24,9 +24,10 @@ import math
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt5.QtCore import QPointF, Qt, pyqtSignal
-from PyQt5.QtGui import QCursor, QTransform
-from PyQt5.QtWidgets import (
+from pyqtgraph import ImageView, InfiniteLine, ScatterPlotItem
+from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtGui import QCursor, QTransform
+from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
     QLabel,
@@ -36,7 +37,6 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from pyqtgraph import ImageView, InfiniteLine, ScatterPlotItem
 
 from mlenz.core.geometry import aspect_scale
 from mlenz.ui.theme import ThemeManager
@@ -60,12 +60,12 @@ ANNOT_GAUSS_EXTENT = 4
 
 class SliceViewport(QWidget):
 
-    slice_changed   = pyqtSignal(int)
-    crosshair_moved = pyqtSignal(float, float, int)
-    play_toggled    = pyqtSignal(int, bool)
-    cmap_changed    = pyqtSignal(int, str)
-    wl_changed      = pyqtSignal(int, float, float)
-    preset_selected = pyqtSignal(int, str)
+    slice_changed   = Signal(int)
+    crosshair_moved = Signal(float, float, int)
+    play_toggled    = Signal(int, bool)
+    cmap_changed    = Signal(int, str)
+    wl_changed      = Signal(int, float, float)
+    preset_selected = Signal(int, str)
 
     def __init__(self, title: str, plane_index: int, parent=None):
         super().__init__(parent)
@@ -506,7 +506,7 @@ class SliceViewport(QWidget):
             self._pg_view.addItem(self._live_item)
 
     def _save_annotated(self) -> None:
-        from PyQt5.QtWidgets import QFileDialog
+        from PySide6.QtWidgets import QFileDialog
         path, _ = QFileDialog.getSaveFileName(
             self, f"Save {self._title} view",
             f"{self._title}_annotated.png",
