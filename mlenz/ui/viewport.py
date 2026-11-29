@@ -31,7 +31,6 @@ from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
     QLabel,
-    QPushButton,
     QSlider,
     QStyle,
     QVBoxLayout,
@@ -40,9 +39,16 @@ from PySide6.QtWidgets import (
 
 from mlenz.core.geometry import aspect_scale
 from mlenz.log import get_logger
-from mlenz.ui.theme import ThemeManager
+from mlenz.ui.styles import (
+    combo_style,
+    mini_slider,
+    slider_style,
+    small_button,
+    small_button_style,
+    tiny_label,
+)
+from mlenz.ui.theme import theme
 
-_theme = ThemeManager()
 log = get_logger("viewport")
 
 pg.setConfigOptions(imageAxisOrder="row-major", antialias=True)
@@ -84,7 +90,7 @@ class SliceViewport(QWidget):
         self._current_slice = 0
         self._cmap_cache: dict[str, object] = {}
 
-        T = _theme.palette()
+        T = theme.palette()
         self.setStyleSheet(f"background:{T['surface']}; border:none;")
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -97,7 +103,7 @@ class SliceViewport(QWidget):
     # ── build ─────────────────────────────────────────────────────────────────
 
     def _build_title_bar(self) -> QWidget:
-        T = _theme.palette()
+        T = theme.palette()
         self._title_bar = QWidget()
         self._title_bar.setFixedHeight(22)
         self._title_bar.setStyleSheet(
@@ -161,7 +167,7 @@ class SliceViewport(QWidget):
         return self._pg_view
 
     def _build_slider_bar(self) -> QWidget:
-        T = _theme.palette()
+        T = theme.palette()
         self._slider_row = QWidget()
         self._slider_row.setFixedHeight(26)
         self._slider_row.setStyleSheet(
@@ -170,17 +176,17 @@ class SliceViewport(QWidget):
         lay = QHBoxLayout(self._slider_row)
         lay.setContentsMargins(6, 3, 6, 3)
         lay.setSpacing(4)
-        lay.addWidget(_tiny_lbl("◀", T))
+        lay.addWidget(tiny_label("◀", T))
         self._slider = QSlider(Qt.Horizontal)
         self._slider.setRange(0, 0)
-        self._slider.setStyleSheet(_slider_style(T))
+        self._slider.setStyleSheet(slider_style(T))
         lay.addWidget(self._slider, stretch=1)
-        lay.addWidget(_tiny_lbl("▶", T))
+        lay.addWidget(tiny_label("▶", T))
         self._slider.valueChanged.connect(self._on_slider)
         return self._slider_row
 
     def _build_control_bar(self) -> QWidget:
-        T = _theme.palette()
+        T = theme.palette()
         self._ctrl_bar = QWidget()
         self._ctrl_bar.setStyleSheet(
             f"background:{T['card_bg']}; border-top:1px solid {T['border_med']};"
@@ -193,7 +199,7 @@ class SliceViewport(QWidget):
         r1 = QHBoxLayout()
         r1.setSpacing(4)
 
-        self._play_btn = _small_btn("", T)
+        self._play_btn = small_button("", T)
         self._play_btn.setIcon(self._media_icon(False))
         self._play_btn.setFixedWidth(28)
         self._play_btn.setToolTip("Play/Pause cine through slices")
@@ -203,21 +209,21 @@ class SliceViewport(QWidget):
         self._cmap_combo = QComboBox()
         self._cmap_combo.addItems(COLORMAPS)
         self._cmap_combo.setFixedHeight(22)
-        self._cmap_combo.setStyleSheet(_combo_style(T))
+        self._cmap_combo.setStyleSheet(combo_style(T, 10))
         self._cmap_combo.setToolTip("Colormap for this plane")
         self._cmap_combo.currentTextChanged.connect(
             lambda name: self.cmap_changed.emit(self._plane_index, name)
         )
         r1.addWidget(self._cmap_combo, stretch=1)
 
-        r1.addWidget(_tiny_lbl("W", T))
-        self._w_slider = _mini_slider(1, 200, 100, T)
+        r1.addWidget(tiny_label("W", T))
+        self._w_slider = mini_slider(1, 200, 100, T)
         self._w_slider.setToolTip("Window width — controls contrast")
         self._w_slider.valueChanged.connect(self._emit_wl)
         r1.addWidget(self._w_slider, stretch=1)
 
-        r1.addWidget(_tiny_lbl("L", T))
-        self._l_slider = _mini_slider(0, 100, 50, T)
+        r1.addWidget(tiny_label("L", T))
+        self._l_slider = mini_slider(0, 100, 50, T)
         self._l_slider.setToolTip("Window level — controls brightness centre")
         self._l_slider.valueChanged.connect(self._emit_wl)
         r1.addWidget(self._l_slider, stretch=1)
@@ -230,7 +236,7 @@ class SliceViewport(QWidget):
 
         self._preset_combo = QComboBox()
         self._preset_combo.setFixedHeight(22)
-        self._preset_combo.setStyleSheet(_combo_style(T))
+        self._preset_combo.setStyleSheet(combo_style(T, 10))
         self._preset_combo.setToolTip(
             "Clinical window preset in Hounsfield units (CT only)"
         )
@@ -239,7 +245,7 @@ class SliceViewport(QWidget):
         self._preset_combo.currentTextChanged.connect(self._on_preset_changed)
         r2.addWidget(self._preset_combo)
 
-        self._annot_btn = _small_btn("Annotate", T)
+        self._annot_btn = small_button("Annotate", T)
         self._annot_btn.setCheckable(True)
         self._annot_btn.setToolTip(
             "Toggle annotation mode — click and drag to draw"
@@ -247,12 +253,12 @@ class SliceViewport(QWidget):
         self._annot_btn.toggled.connect(self._on_annot_toggle)
         r2.addWidget(self._annot_btn)
 
-        self._clear_btn = _small_btn("Clear", T)
+        self._clear_btn = small_button("Clear", T)
         self._clear_btn.setToolTip("Remove all annotations from this plane")
         self._clear_btn.clicked.connect(self.clear_annotations)
         r2.addWidget(self._clear_btn)
 
-        self._save_btn = _small_btn("Save", T)
+        self._save_btn = small_button("Save", T)
         self._save_btn.setToolTip("Export viewport (image + annotations) as PNG")
         self._save_btn.clicked.connect(self._save_annotated)
         r2.addWidget(self._save_btn)
@@ -427,7 +433,7 @@ class SliceViewport(QWidget):
         self._status_lbl.setText("")
 
     def apply_theme(self) -> None:
-        T = _theme.palette()
+        T = theme.palette()
         self.setStyleSheet(f"background:{T['surface']}; border:none;")
         self._title_bar.setStyleSheet(
             f"background:{T['panel']}; border-bottom:1px solid {T['border']};"
@@ -445,12 +451,12 @@ class SliceViewport(QWidget):
         self._ctrl_bar.setStyleSheet(
             f"background:{T['card_bg']}; border-top:1px solid {T['border_med']};"
         )
-        self._slider.setStyleSheet(_slider_style(T))
-        self._cmap_combo.setStyleSheet(_combo_style(T))
-        self._preset_combo.setStyleSheet(_combo_style(T))
+        self._slider.setStyleSheet(slider_style(T))
+        self._cmap_combo.setStyleSheet(combo_style(T, 10))
+        self._preset_combo.setStyleSheet(combo_style(T, 10))
         for btn in [self._play_btn, self._annot_btn,
                     self._clear_btn, self._save_btn]:
-            btn.setStyleSheet(_small_btn_style(T))
+            btn.setStyleSheet(small_button_style(T))
 
     # ── annotation ────────────────────────────────────────────────────────────
 
@@ -606,71 +612,3 @@ class SliceViewport(QWidget):
                 )
                 item.setOpacity(float(alpha))
                 self._pg_view.addItem(item)
-
-
-# ── style helpers ──────────────────────────────────────────────────────────────
-
-def _slider_style(T: dict) -> str:
-    return f"""
-        QSlider::groove:horizontal {{
-            height:3px; background:{T['border_med']}; border-radius:2px;
-        }}
-        QSlider::sub-page:horizontal {{
-            background:{T['accent']}; border-radius:2px;
-        }}
-        QSlider::handle:horizontal {{
-            width:12px; height:12px; margin:-5px 0;
-            background:{T['surface']}; border-radius:6px;
-            border:1.5px solid {T['accent']};
-        }}
-    """
-
-def _combo_style(T: dict) -> str:
-    return f"""
-        QComboBox {{
-            background:{T['surface']}; color:{T['text']};
-            border:1px solid {T['border_med']}; border-radius:4px;
-            padding:0 6px; font-size:10px;
-        }}
-        QComboBox:hover {{ border-color:{T['accent']}; }}
-        QComboBox::drop-down {{ border:none; width:12px; }}
-        QComboBox QAbstractItemView {{
-            background:{T['surface']}; color:{T['text']};
-            selection-background-color:{T['accent_l']};
-        }}
-    """
-
-def _small_btn_style(T: dict) -> str:
-    return f"""
-        QPushButton {{
-            background:{T['surface']}; color:{T['text']};
-            border:1px solid {T['border_med']}; border-radius:4px;
-            font-size:10px; padding:1px 6px;
-        }}
-        QPushButton:hover {{ border-color:{T['accent']}; color:{T['accent']}; }}
-        QPushButton:checked {{
-            background:{T['accent_l']}; color:{T['accent']};
-            border-color:{T['accent']};
-        }}
-    """
-
-def _small_btn(text: str, T: dict) -> QPushButton:
-    b = QPushButton(text)
-    b.setFixedHeight(22)
-    b.setStyleSheet(_small_btn_style(T))
-    return b
-
-def _mini_slider(lo: int, hi: int, val: int, T: dict) -> QSlider:
-    sl = QSlider(Qt.Horizontal)
-    sl.setRange(lo, hi)
-    sl.setValue(val)
-    sl.setFixedHeight(16)
-    sl.setStyleSheet(_slider_style(T))
-    return sl
-
-def _tiny_lbl(text: str, T: dict) -> QLabel:
-    lbl = QLabel(text)
-    lbl.setStyleSheet(
-        f"color:{T['text_ter']}; font-size:9px; background:transparent;"
-    )
-    return lbl

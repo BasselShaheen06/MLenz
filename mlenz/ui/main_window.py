@@ -52,11 +52,10 @@ from mlenz.core.windowing import (
 )
 from mlenz.log import get_logger
 from mlenz.ui.controls import TopBar
-from mlenz.ui.theme import ThemeManager
+from mlenz.ui.theme import theme
 from mlenz.ui.tour import TourOverlay, TourStep
 from mlenz.ui.viewport import SliceViewport
 
-_theme = ThemeManager()
 log = get_logger("ui")
 
 # Plane indices
@@ -117,7 +116,7 @@ class MainWindow(QMainWindow):
     # =========================================================================
 
     def _build_ui(self):
-        T = _theme.palette()
+        T = theme.palette()
 
         # Status bar
         self._status = QStatusBar()
@@ -804,11 +803,11 @@ class MainWindow(QMainWindow):
     # =========================================================================
 
     def _toggle_theme(self):
-        _theme.toggle()
+        theme.toggle()
         self._apply_theme()
 
     def _apply_theme(self):
-        T = _theme.palette()
+        T = theme.palette()
         self.setStyleSheet(f"background:{T['bg']};")
         self.centralWidget().setStyleSheet(f"background:{T['bg']};")
         self._status.setStyleSheet(

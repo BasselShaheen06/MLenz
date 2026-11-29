@@ -14,17 +14,23 @@ from __future__ import annotations
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QCheckBox,
-    QComboBox,
-    QFrame,
     QHBoxLayout,
     QLabel,
-    QPushButton,
     QWidget,
 )
 
-from mlenz.ui.theme import ThemeManager
+from mlenz.ui.styles import (
+    apply_checkbox,
+    apply_combo,
+    apply_primary_button,
+    apply_secondary_button,
+    combo,
+    primary_button,
+    secondary_button,
+    vertical_separator,
+)
+from mlenz.ui.theme import theme
 
-_theme = ThemeManager()
 
 class TopBar(QWidget):
     """Top bar for global actions and rendering toggles."""
@@ -47,7 +53,7 @@ class TopBar(QWidget):
         self._build()
 
     def _build(self) -> None:
-        T = _theme.palette()
+        T = theme.palette()
         self.setFixedHeight(52)
         self.setStyleSheet(f"background:{T['panel']};")
 
@@ -62,11 +68,11 @@ class TopBar(QWidget):
         )
         layout.addWidget(title)
 
-        layout.addWidget(_vsep(T))
+        layout.addWidget(vertical_separator(T))
 
-        self._load_btn = _btn_primary("Load NIfTI", T)
-        self._dicom_btn = _btn_secondary("Load DICOM", T)
-        self._series_btn = _btn_secondary("Load Series", T)
+        self._load_btn = primary_button("Load NIfTI", T)
+        self._dicom_btn = secondary_button("Load DICOM", T)
+        self._series_btn = secondary_button("Load Series", T)
         self._load_btn.setToolTip("Load .nii or .nii.gz file")
         self._dicom_btn.setToolTip("Load a single .dcm file")
         self._series_btn.setToolTip("Load a folder of DICOM slices as one volume")
@@ -74,7 +80,7 @@ class TopBar(QWidget):
         layout.addWidget(self._dicom_btn)
         layout.addWidget(self._series_btn)
 
-        self._play_all_btn = _btn_secondary("Play all", T)
+        self._play_all_btn = secondary_button("Play all", T)
         self._play_all_btn.setCheckable(True)
         self._play_all_btn.setToolTip("Play/Pause cine on all planes")
         self._play_all_btn.toggled.connect(self._on_play_all_toggle)
@@ -83,23 +89,23 @@ class TopBar(QWidget):
         layout.addStretch()
 
         self._vr_cb = QCheckBox("3D")
-        _apply_checkbox(self._vr_cb, T)
+        apply_checkbox(self._vr_cb, T)
         self._vr_cb.setToolTip("Toggle 3D volume view")
         layout.addWidget(self._vr_cb)
 
-        self._vr_preset_combo = _combo(self._preset_names, T)
+        self._vr_preset_combo = combo(self._preset_names, T)
         self._vr_preset_combo.setToolTip("Transfer function preset")
         layout.addWidget(self._vr_preset_combo)
 
-        self._reset_btn = _btn_secondary("Reset", T)
+        self._reset_btn = secondary_button("Reset", T)
         self._reset_btn.setToolTip("Reset window/level and crosshair")
         layout.addWidget(self._reset_btn)
 
-        self._tour_btn = _btn_secondary("Tour", T)
+        self._tour_btn = secondary_button("Tour", T)
         self._tour_btn.setToolTip("Guided tour of the interface")
         layout.addWidget(self._tour_btn)
 
-        self._theme_btn = _btn_secondary("Light", T)
+        self._theme_btn = secondary_button("Light", T)
         self._theme_btn.setFixedWidth(56)
         self._theme_btn.setToolTip("Toggle light / dark mode")
         self._update_theme_icon()
@@ -141,17 +147,17 @@ class TopBar(QWidget):
 
     def apply_theme(self) -> None:
         self._update_theme_icon()
-        T = _theme.palette()
+        T = theme.palette()
         self.setStyleSheet(f"background:{T['panel']};")
-        _apply_btn_primary(self._load_btn, T)
-        _apply_btn_secondary(self._dicom_btn, T)
-        _apply_btn_secondary(self._series_btn, T)
-        _apply_btn_secondary(self._play_all_btn, T)
-        _apply_btn_secondary(self._reset_btn, T)
-        _apply_btn_secondary(self._tour_btn, T)
-        _apply_btn_secondary(self._theme_btn, T)
-        _apply_combo(self._vr_preset_combo, T)
-        _apply_checkbox(self._vr_cb, T)
+        apply_primary_button(self._load_btn, T)
+        apply_secondary_button(self._dicom_btn, T)
+        apply_secondary_button(self._series_btn, T)
+        apply_secondary_button(self._play_all_btn, T)
+        apply_secondary_button(self._reset_btn, T)
+        apply_secondary_button(self._tour_btn, T)
+        apply_secondary_button(self._theme_btn, T)
+        apply_combo(self._vr_preset_combo, T)
+        apply_checkbox(self._vr_cb, T)
 
     def _on_theme(self) -> None:
         self.theme_toggled.emit()
@@ -159,9 +165,9 @@ class TopBar(QWidget):
 
     def _update_theme_icon(self) -> None:
         """Label the mode the button switches *to*."""
-        self._theme_btn.setText("Light" if _theme.is_dark() else "Dark")
+        self._theme_btn.setText("Light" if theme.is_dark() else "Dark")
         self._theme_btn.setToolTip(
-            "Switch to light mode" if _theme.is_dark() else "Switch to dark mode"
+            "Switch to light mode" if theme.is_dark() else "Switch to dark mode"
         )
 
     def _on_play_all_toggle(self, checked: bool) -> None:
@@ -179,95 +185,3 @@ class TopBar(QWidget):
             "tour": self._tour_btn,
             "theme": self._theme_btn,
         }
-
-
-
-# ---------------------------------------------------------------------------
-# Style helpers (private to this module)
-# ---------------------------------------------------------------------------
-
-def _btn_primary(text: str, T: dict) -> QPushButton:
-    b = QPushButton(text)
-    b.setFixedHeight(30)
-    _apply_btn_primary(b, T)
-    return b
-
-
-def _apply_btn_primary(button: QPushButton, T: dict) -> None:
-    button.setStyleSheet(f"""
-        QPushButton {{
-            background:{T['accent']}; color:#000;
-            border:none; border-radius:6px;
-            font-size:12px; font-weight:700; padding:0 12px;
-        }}
-        QPushButton:hover  {{ background:{T['accent_h']}; }}
-        QPushButton:pressed{{ background:{T['accent_l']}; color:{T['text']}; }}
-        QPushButton:disabled{{ background:{T['border']}; color:{T['text_ter']}; }}
-    """)
-
-
-def _btn_secondary(text: str, T: dict) -> QPushButton:
-    b = QPushButton(text)
-    b.setFixedHeight(30)
-    _apply_btn_secondary(b, T)
-    return b
-
-
-def _apply_btn_secondary(button: QPushButton, T: dict) -> None:
-    button.setStyleSheet(f"""
-        QPushButton {{
-            background:{T['surface']}; color:{T['text']};
-            border:1px solid {T['border_med']}; border-radius:6px;
-            font-size:12px; padding:0 12px;
-        }}
-        QPushButton:hover  {{ border-color:{T['accent']}; color:{T['accent']}; }}
-        QPushButton:pressed{{ background:{T['border']}; }}
-        QPushButton:disabled{{ color:{T['text_ter']}; }}
-    """)
-
-
-def _combo(items: list[str], T: dict) -> QComboBox:
-    cb = QComboBox()
-    cb.addItems(items)
-    cb.setFixedHeight(28)
-    _apply_combo(cb, T)
-    return cb
-
-
-def _apply_combo(combo: QComboBox, T: dict) -> None:
-    combo.setStyleSheet(f"""
-        QComboBox {{
-            background:{T['surface']}; color:{T['text']};
-            border:1px solid {T['border_med']}; border-radius:5px;
-            padding:0 8px; font-size:12px;
-        }}
-        QComboBox:hover {{ border-color:{T['accent']}; }}
-        QComboBox::drop-down {{ border:none; width:16px; }}
-        QComboBox QAbstractItemView {{
-            background:{T['surface']}; color:{T['text']};
-            selection-background-color:{T['accent_l']};
-            selection-color:{T['accent']};
-        }}
-    """)
-
-
-def _apply_checkbox(cb: QCheckBox, T: dict) -> None:
-    cb.setStyleSheet(f"""
-        QCheckBox {{ color:{T['text']}; font-size:11px; }}
-        QCheckBox::indicator {{
-            width:14px; height:14px;
-            border:1.5px solid {T['border_med']};
-            border-radius:3px; background:{T['surface']};
-        }}
-        QCheckBox::indicator:checked {{
-            background:{T['accent']}; border-color:{T['accent']};
-        }}
-    """)
-
-
-def _vsep(T: dict) -> QFrame:
-    f = QFrame()
-    f.setFrameShape(QFrame.VLine)
-    f.setFixedWidth(1)
-    f.setStyleSheet(f"background:{T['border']}; border:none;")
-    return f

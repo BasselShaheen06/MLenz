@@ -55,36 +55,48 @@ LIGHT: dict[str, str] = {
 
 
 class ThemeManager:
-    """Manages light/dark palette selection with QSettings persistence."""
+    """Manages light/dark palette selection with QSettings persistence.
 
-    def __init__(self):
-        settings = QSettings("MLenz", "MLenz")
-        saved = settings.value("theme", None)
-        if saved in ("light", "dark"):
-            self.current = saved
-        else:
-            from PySide6.QtWidgets import QApplication
-            app = QApplication.instance()
-            if app:
-                bg = app.palette().color(QPalette.Window)
-                lum = 0.299 * bg.red() + 0.587 * bg.green() + 0.114 * bg.blue()
-                self.current = "dark" if lum < 128 else "light"
-            else:
-                self.current = "dark"
+    One instance is shared by every module (``theme`` below). Resolving the
+    starting mode is deferred to the first ``palette()`` call, because a
+    module imported before ``QApplication`` exists cannot read the system
+    palette.
+    """
+
+    def __init__(self) -> None:
+        self.current: str | None = None
 
     def palette(self) -> dict[str, str]:
         self._sync()
-        return DARK if self.current == "dark" else LIGHT
+        return DARK if self.current != "light" else LIGHT
 
     def toggle(self) -> None:
+        self._sync()
         self.current = "dark" if self.current == "light" else "light"
         QSettings("MLenz", "MLenz").setValue("theme", self.current)
 
     def is_dark(self) -> bool:
         self._sync()
-        return self.current == "dark"
+        return self.current != "light"
 
     def _sync(self) -> None:
         saved = QSettings("MLenz", "MLenz").value("theme", None)
         if saved in ("light", "dark"):
             self.current = saved
+            return
+        if self.current is not None:
+            return
+
+        from PySide6.QtWidgets import QApplication
+
+        app = QApplication.instance()
+        if app is None:
+            self.current = "dark"
+            return
+        bg = app.palette().color(QPalette.Window)
+        lum = 0.299 * bg.red() + 0.587 * bg.green() + 0.114 * bg.blue()
+        self.current = "dark" if lum < 128 else "light"
+
+
+#: The one theme instance. Import this, do not construct another one.
+theme = ThemeManager()

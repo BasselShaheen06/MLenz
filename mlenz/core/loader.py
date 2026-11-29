@@ -85,22 +85,10 @@ def load_nifti(path: str | Path) -> VolumeData:
         meta = _get_meta(image)
         image = _apply_slice_spacing(image, meta)
         image, orientation = _orient_image(image)
-        array = sitk.GetArrayFromImage(image)      # already (Z, Y, X)
     except Exception as exc:
         raise ValueError(f"Could not read NIfTI file: {path}\n{exc}") from exc
 
-    norm, lo, hi = _normalise(array)
-    spacing = _get_spacing(image)
-    return VolumeData(
-        norm,
-        spacing,
-        lo,
-        hi,
-        modality=meta.get("0008|0060"),
-        meta=meta,
-        rescale_applied=_has_rescale(meta),
-        orientation=orientation,
-    )
+    return _volume_from(image, meta, orientation)
 
 
 def load_dicom_series(directory: str | Path) -> VolumeData:
@@ -142,24 +130,12 @@ def load_dicom_series(directory: str | Path) -> VolumeData:
         meta = _series_meta(reader)
         image = _apply_slice_spacing(image, meta)
         image, orientation = _orient_image(image)
-        array = sitk.GetArrayFromImage(image)
     except Exception as exc:
         raise ValueError(
             f"Could not read DICOM series in: {directory}\n{exc}"
         ) from exc
 
-    norm, lo, hi = _normalise(array)
-    spacing = _get_spacing(image)
-    return VolumeData(
-        norm,
-        spacing,
-        lo,
-        hi,
-        modality=meta.get("0008|0060"),
-        meta=meta,
-        rescale_applied=_has_rescale(meta),
-        orientation=orientation,
-    )
+    return _volume_from(image, meta, orientation)
 
 
 def load_single_dicom(path: str | Path) -> VolumeData:
@@ -184,27 +160,12 @@ def load_single_dicom(path: str | Path) -> VolumeData:
         meta = _get_meta(image)
         image = _apply_slice_spacing(image, meta)
         image, orientation = _orient_image(image)
-        array = sitk.GetArrayFromImage(image)
     except Exception as exc:
         raise ValueError(
             f"Could not read DICOM file: {path}\n{exc}"
         ) from exc
 
-    if array.ndim == 2:
-        array = array[np.newaxis, ...]   # (H, W) → (1, H, W)
-
-    norm, lo, hi = _normalise(array)
-    spacing = _get_spacing(image)
-    return VolumeData(
-        norm,
-        spacing,
-        lo,
-        hi,
-        modality=meta.get("0008|0060"),
-        meta=meta,
-        rescale_applied=_has_rescale(meta),
-        orientation=orientation,
-    )
+    return _volume_from(image, meta, orientation)
 
 
 def guess_loader(path: str | Path) -> VolumeData:
@@ -236,27 +197,43 @@ def guess_loader(path: str | Path) -> VolumeData:
         meta = _get_meta(image)
         image = _apply_slice_spacing(image, meta)
         image, orientation = _orient_image(image)
-        norm, lo, hi = _normalise(sitk.GetArrayFromImage(image))
-        spacing = _get_spacing(image)
-        return VolumeData(
-            norm,
-            spacing,
-            lo,
-            hi,
-            modality=meta.get("0008|0060"),
-        meta=meta,
-        rescale_applied=_has_rescale(meta),
-            orientation=orientation,
-        )
     except Exception as exc:
         raise ValueError(
             f"Unsupported file format or unreadable file: {path}\n{exc}"
         ) from exc
 
+    return _volume_from(image, meta, orientation)
+
 
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
+
+def _volume_from(
+    image: sitk.Image, meta: dict[str, str], orientation: str
+) -> VolumeData:
+    """Normalise an image and package it with the header it came from.
+
+    Every loader ends here. Keeping the construction in one place is what
+    stops a new path from quietly forgetting ``rescale_applied`` or the
+    modality — both of which change how the volume is displayed.
+    """
+    array = sitk.GetArrayFromImage(image)          # (Z, Y, X)
+    if array.ndim == 2:
+        array = array[np.newaxis, ...]             # (H, W) → (1, H, W)
+
+    norm, lo, hi = _normalise(array)
+    return VolumeData(
+        norm,
+        _get_spacing(image),
+        lo,
+        hi,
+        modality=meta.get("0008|0060"),
+        meta=meta,
+        rescale_applied=_has_rescale(meta),
+        orientation=orientation,
+    )
+
 
 def _normalise(array: np.ndarray) -> tuple[np.ndarray, float, float]:
     """

@@ -19,9 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from mlenz.ui.theme import ThemeManager
-
-_theme = ThemeManager()
+from mlenz.ui.theme import theme
 
 
 @dataclass(frozen=True)
@@ -200,7 +198,7 @@ class TourOverlay(QWidget):
         return "QFrame#tourPanel { background: transparent; border: none; }"
 
     def _button_style(self) -> str:
-        T = _theme.palette()
+        T = theme.palette()
         return (
             "QPushButton {"
             f"background:{T['surface']}; color:{T['text']};"
