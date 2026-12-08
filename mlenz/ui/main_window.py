@@ -41,6 +41,7 @@ from mlenz.core.geometry import PLANES
 from mlenz.core.loader import (
     VolumeData,
     guess_loader,
+    volume_from_array,
 )
 from mlenz.core.renderer import VolumeRenderer
 from mlenz.core.windowing import (
@@ -134,7 +135,10 @@ class MainWindow(QMainWindow):
 
         # Root widget
         root = QWidget()
-        root.setStyleSheet(f"background:{T['bg']};")
+        root.setObjectName("root")
+        root.setStyleSheet(
+            f"QWidget#root {{ background:{T['bg']}; }}"
+        )
         self.setCentralWidget(root)
         root_lay = QVBoxLayout(root)
         root_lay.setContentsMargins(0, 0, 0, 0)
@@ -211,9 +215,13 @@ class MainWindow(QMainWindow):
 
         # Title bar for VTK panel
         self._vtk_bar = QWidget()
+        self._vtk_bar.setObjectName("vtkBar")
         self._vtk_bar.setFixedHeight(24)
         self._vtk_bar.setStyleSheet(
-            f"background:{T['panel']}; border-bottom:1px solid {T['border']};"
+            f"QWidget#vtkBar {{"
+            f" background:{T['panel']};"
+            f" border-bottom:1px solid {T['border']};"
+            " }"
         )
         vtk_bar_lay = QHBoxLayout(self._vtk_bar)
         vtk_bar_lay.setContentsMargins(10, 0, 10, 0)
@@ -407,12 +415,9 @@ class MainWindow(QMainWindow):
             return
         from mlenz.core.phantom import head_ct
 
-        data = head_ct()
-        volume = VolumeData(
-            data=data,
-            spacing=(1.5, 1.5, 3.0),
-            raw_min=float(data.min()),
-            raw_max=float(data.max()),
+        volume = volume_from_array(
+            head_ct(),
+            (1.5, 1.5, 3.0),
             modality="CT",
             orientation="LPS",
             meta={"SeriesDescription": "Synthetic head CT"},
@@ -928,8 +933,10 @@ class MainWindow(QMainWindow):
 
     def _apply_theme(self):
         T = theme.palette()
-        self.setStyleSheet(f"background:{T['bg']};")
-        self.centralWidget().setStyleSheet(f"background:{T['bg']};")
+        self.setStyleSheet(f"QMainWindow {{ background:{T['bg']}; }}")
+        self.centralWidget().setStyleSheet(
+            f"QWidget#root {{ background:{T['bg']}; }}"
+        )
         self._status.setStyleSheet(
             f"background:{T['status_bg']}; color:{T['text_sec']}; "
             f"font-size:11px; border-top:1px solid {T['border']};"
@@ -939,7 +946,10 @@ class MainWindow(QMainWindow):
             f"color:{T['text']}; font-size:14px; font-weight:600;"
         )
         self._vtk_bar.setStyleSheet(
-            f"background:{T['panel']}; border-bottom:1px solid {T['border']};"
+            f"QWidget#vtkBar {{"
+            f" background:{T['panel']};"
+            f" border-bottom:1px solid {T['border']};"
+            " }"
         )
         self._vtk_lbl.setStyleSheet(
             f"color:{T['accent']}; font-size:11px; font-weight:700; "

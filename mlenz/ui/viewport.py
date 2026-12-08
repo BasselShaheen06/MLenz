@@ -25,7 +25,7 @@ import math
 import numpy as np
 import pyqtgraph as pg
 from pyqtgraph import ImageView, InfiniteLine, ScatterPlotItem
-from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, Qt, QTimer, Signal
 from PySide6.QtGui import QCursor, QTransform
 from PySide6.QtWidgets import (
     QComboBox,
@@ -37,7 +37,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from mlenz.core.geometry import aspect_scale
+from mlenz.core.geometry import PLANES, aspect_scale
 from mlenz.log import get_logger
 from mlenz.ui.styles import (
     combo_style,
@@ -45,9 +45,8 @@ from mlenz.ui.styles import (
     slider_style,
     small_button,
     small_button_style,
-    tiny_label,
 )
-from mlenz.ui.theme import theme
+from mlenz.ui.theme import RADIUS, theme
 
 log = get_logger("viewport")
 
@@ -63,6 +62,7 @@ PRESET_PLACEHOLDER = "Preset"
 CROSSHAIR_COLOR = "#FF4FA3"   # pink: where you are
 CROSSHAIR_HOVER = "#FF7FBB"
 ANNOT_COLOR     = "#FFD166"   # amber: what you drew
+ORIENT_COLOR    = "#A8AEC0"   # orientation letters sit on the film too
 ANNOT_PEAK_ALPHA = 1.0
 ANNOT_GAUSS_SIGMA = 3.0
 ANNOT_GAUSS_EXTENT = 4
@@ -93,24 +93,41 @@ class SliceViewport(QWidget):
         self._cmap_cache: dict[str, object] = {}
 
         T = theme.palette()
-        self.setStyleSheet(f"background:{T['surface']}; border:none;")
+        self.setObjectName("sliceViewport")
+        self.setStyleSheet(
+            f"QWidget#sliceViewport {{ background:{T['surface']}; border:none; }}"
+        )
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
         root.addWidget(self._build_title_bar())
         root.addWidget(self._build_canvas(), stretch=1)
         root.addWidget(self._build_slider_bar())
-        root.addWidget(self._build_control_bar())
+
+        # The control strip floats over the film instead of taking layout
+        # space, so showing it on hover does not resize the image under the
+        # cursor. It stays hidden until the pointer arrives, unless pinned.
+        self._ctrl_bar = self._build_control_bar()
+        self._ctrl_bar.setParent(self)
+        self._ctrl_bar.setVisible(False)
+        self._ctrl_bar.installEventFilter(self)
+        self._controls_pinned = False
+        self._hide_controls_timer = QTimer(self)
+        self._hide_controls_timer.setSingleShot(True)
+        self._hide_controls_timer.setInterval(220)
+        self._hide_controls_timer.timeout.connect(self._maybe_hide_controls)
+
+        self._build_orientation_labels()
+        self._pg_view.installEventFilter(self)
 
     # ── build ─────────────────────────────────────────────────────────────────
 
     def _build_title_bar(self) -> QWidget:
         T = theme.palette()
         self._title_bar = QWidget()
+        self._title_bar.setObjectName("viewportTitle")
         self._title_bar.setFixedHeight(22)
-        self._title_bar.setStyleSheet(
-            f"background:{T['panel']}; border-bottom:1px solid {T['border']};"
-        )
+        self._title_bar.setStyleSheet(self._title_bar_style(T))
         lay = QHBoxLayout(self._title_bar)
         lay.setContentsMargins(8, 0, 8, 0)
         self._title_lbl = QLabel(self._title)
@@ -168,31 +185,47 @@ class SliceViewport(QWidget):
 
         return self._pg_view
 
+    @staticmethod
+    def _slice_arrow(text: str) -> QLabel:
+        label = QLabel(text)
+        label.setObjectName("sliceArrow")
+        return label
+
     def _build_slider_bar(self) -> QWidget:
         T = theme.palette()
         self._slider_row = QWidget()
+        self._slider_row.setObjectName("sliderRow")
         self._slider_row.setFixedHeight(26)
-        self._slider_row.setStyleSheet(
-            f"background:{T['panel']}; border-top:1px solid {T['border']};"
-        )
+        self._slider_row.setStyleSheet(self._slider_row_style(T))
         lay = QHBoxLayout(self._slider_row)
         lay.setContentsMargins(6, 3, 6, 3)
         lay.setSpacing(4)
-        lay.addWidget(tiny_label("◀", T))
+        lay.addWidget(self._slice_arrow("◀"))
         self._slider = QSlider(Qt.Horizontal)
         self._slider.setRange(0, 0)
         self._slider.setStyleSheet(slider_style(T))
         lay.addWidget(self._slider, stretch=1)
-        lay.addWidget(tiny_label("▶", T))
+        lay.addWidget(self._slice_arrow("▶"))
         self._slider.valueChanged.connect(self._on_slider)
         return self._slider_row
+
+    @staticmethod
+    def _wl_label(text: str) -> QLabel:
+        """The W and L keys of the window/level control.
+
+        Styling comes from the strip's scoped sheet so a theme switch
+        restyles these labels with everything else.
+        """
+        label = QLabel(text)
+        label.setObjectName("wlKey")
+        return label
 
     def _build_control_bar(self) -> QWidget:
         T = theme.palette()
         self._ctrl_bar = QWidget()
-        self._ctrl_bar.setStyleSheet(
-            f"background:{T['card_bg']}; border-top:1px solid {T['border_med']};"
-        )
+        self._ctrl_bar.setObjectName("ctrlBar")
+        self._ctrl_bar.setAttribute(Qt.WA_StyledBackground, True)
+        self._ctrl_bar.setStyleSheet(self._ctrl_bar_style(T))
         lay = QVBoxLayout(self._ctrl_bar)
         lay.setContentsMargins(6, 4, 6, 4)
         lay.setSpacing(3)
@@ -217,13 +250,13 @@ class SliceViewport(QWidget):
         )
         r1.addWidget(self._cmap_combo, stretch=1)
 
-        r1.addWidget(tiny_label("W", T))
+        r1.addWidget(self._wl_label("W"))
         self._w_slider = mini_slider(1, 200, 100, T)
         self._w_slider.setToolTip("Window width — controls contrast")
         self._w_slider.valueChanged.connect(self._emit_wl)
         r1.addWidget(self._w_slider, stretch=1)
 
-        r1.addWidget(tiny_label("L", T))
+        r1.addWidget(self._wl_label("L"))
         self._l_slider = mini_slider(0, 100, 50, T)
         self._l_slider.setToolTip("Window level — controls brightness centre")
         self._l_slider.valueChanged.connect(self._emit_wl)
@@ -263,7 +296,14 @@ class SliceViewport(QWidget):
         self._save_btn.clicked.connect(self._save_annotated)
         r2.addWidget(self._save_btn)
 
+        self._pin_btn = small_button("Pin", T)
+        self._pin_btn.setCheckable(True)
+        self._pin_btn.setToolTip("Keep this strip visible")
+        self._pin_btn.toggled.connect(self._toggle_pin)
+        r2.addWidget(self._pin_btn)
+
         r2.addStretch()
+
         self._status_lbl = QLabel("")
         self._status_lbl.setStyleSheet(
             f"color:{T['accent']}; font-size:10px; "
@@ -272,6 +312,135 @@ class SliceViewport(QWidget):
         r2.addWidget(self._status_lbl)
         lay.addLayout(r2)
         return self._ctrl_bar
+
+    # ── overlay chrome ────────────────────────────────────────────────────────
+
+    # Container styles are scoped by object name on purpose. An unscoped
+    # declaration block on a parent is inherited by every child: the control
+    # strip once drew a 1 px box around the "W" and "L" labels this way.
+
+    @staticmethod
+    def _title_bar_style(T: dict) -> str:
+        return (
+            "QWidget#viewportTitle {"
+            f" background:{T['panel']};"
+            f" border-bottom:1px solid {T['border']};"
+            " }"
+        )
+
+    @staticmethod
+    def _ctrl_bar_style(T: dict) -> str:
+        return (
+            "QWidget#ctrlBar {"
+            f" background:{T['panel']};"
+            f" border:1px solid {T['border_med']};"
+            f" border-radius:{RADIUS['md']}px;"
+            " }"
+            "QLabel#wlKey {"
+            f" color:{T['text_sec']}; font-size:10px; font-weight:600;"
+            " background:transparent; border:none;"
+            " }"
+        )
+
+    @staticmethod
+    def _slider_row_style(T: dict) -> str:
+        return (
+            "QWidget#sliderRow {"
+            f" background:{T['panel']};"
+            f" border-top:1px solid {T['border']};"
+            " }"
+            "QLabel#sliceArrow {"
+            f" color:{T['text_ter']}; font-size:9px;"
+            " background:transparent; border:none;"
+            " }"
+        )
+
+    def _build_orientation_labels(self) -> None:
+        """A/P, S/I, R/L at the edges, the way a lightbox is labelled."""
+        plane = PLANES[self._plane_index]
+        self._orient: dict[str, QLabel] = {}
+        for side, text in zip(
+            ("top", "bottom", "left", "right"), plane.orientation
+        ):
+            label = QLabel(text, self._pg_view)
+            label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+            label.setAlignment(Qt.AlignCenter)
+            label.setFixedSize(16, 16)
+            label.setStyleSheet(
+                f"color:{ORIENT_COLOR}; font-size:10px; font-weight:600;"
+                " background:transparent;"
+            )
+            label.show()
+            self._orient[side] = label
+
+    def eventFilter(self, obj, event):
+        kind = event.type()
+        if obj is self._pg_view:
+            if kind == QEvent.Enter:
+                self._show_controls()
+            elif kind == QEvent.Leave:
+                self._hide_controls_timer.start()
+            elif kind == QEvent.Resize:
+                self._position_overlays()
+        elif obj is self._ctrl_bar:
+            if kind == QEvent.Enter:
+                self._hide_controls_timer.stop()
+            elif kind == QEvent.Leave:
+                self._hide_controls_timer.start()
+        return super().eventFilter(obj, event)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        # The layout has not necessarily placed the canvas yet when the
+        # parent is resized, so ask again once the event loop turns.
+        QTimer.singleShot(0, self._position_overlays)
+
+    def _position_overlays(self) -> None:
+        canvas = self._pg_view.geometry()
+        if canvas.width() <= 0 or canvas.height() <= 0:
+            return
+
+        size = 16
+        pad = 6
+        mid_x = canvas.x() + canvas.width() // 2
+        mid_y = canvas.y() + canvas.height() // 2
+        right = canvas.x() + canvas.width()
+        bottom = canvas.y() + canvas.height()
+
+        self._orient["top"].move(mid_x - size // 2, canvas.y() + pad)
+        self._orient["bottom"].move(mid_x - size // 2, bottom - size - pad)
+        self._orient["left"].move(canvas.x() + pad, mid_y - size // 2)
+        self._orient["right"].move(right - size - pad, mid_y - size // 2)
+
+        height = self._ctrl_bar.sizeHint().height()
+        self._ctrl_bar.setGeometry(
+            canvas.x() + 8,
+            bottom - height - 8,
+            max(canvas.width() - 16, 120),
+            height,
+        )
+
+    def _show_controls(self) -> None:
+        self._hide_controls_timer.stop()
+        if self._ctrl_bar.isVisible():
+            return
+        self._position_overlays()
+        self._ctrl_bar.setVisible(True)
+        self._ctrl_bar.raise_()
+
+    def _maybe_hide_controls(self) -> None:
+        if self._controls_pinned:
+            return
+        if self._ctrl_bar.underMouse() or self._pg_view.underMouse():
+            return
+        self._ctrl_bar.setVisible(False)
+
+    def _toggle_pin(self, pinned: bool) -> None:
+        self._controls_pinned = pinned
+        if pinned:
+            self._show_controls()
+        else:
+            self._hide_controls_timer.start()
 
     # ── public API ────────────────────────────────────────────────────────────
 
@@ -434,10 +603,10 @@ class SliceViewport(QWidget):
 
     def apply_theme(self) -> None:
         T = theme.palette()
-        self.setStyleSheet(f"background:{T['surface']}; border:none;")
-        self._title_bar.setStyleSheet(
-            f"background:{T['panel']}; border-bottom:1px solid {T['border']};"
+        self.setStyleSheet(
+            f"QWidget#sliceViewport {{ background:{T['surface']}; border:none; }}"
         )
+        self._title_bar.setStyleSheet(self._title_bar_style(T))
         self._title_lbl.setStyleSheet(
             f"color:{T['accent']}; font-size:11px; font-weight:700;"
             " background:transparent;"
@@ -445,20 +614,17 @@ class SliceViewport(QWidget):
         self._slice_lbl.setStyleSheet(
             f"color:{T['text_sec']}; font-size:10px; background:transparent;"
         )
-        self._slider_row.setStyleSheet(
-            f"background:{T['panel']}; border-top:1px solid {T['border']};"
-        )
-        self._ctrl_bar.setStyleSheet(
-            f"background:{T['card_bg']}; border-top:1px solid {T['border_med']};"
-        )
+        self._slider_row.setStyleSheet(self._slider_row_style(T))
+        self._ctrl_bar.setStyleSheet(self._ctrl_bar_style(T))
         self._slider.setStyleSheet(slider_style(T))
         self._w_slider.setStyleSheet(slider_style(T))
         self._l_slider.setStyleSheet(slider_style(T))
         self._cmap_combo.setStyleSheet(combo_style(T, 10))
         self._preset_combo.setStyleSheet(combo_style(T, 10))
         for btn in [self._play_btn, self._annot_btn,
-                    self._clear_btn, self._save_btn]:
+                    self._clear_btn, self._save_btn, self._pin_btn]:
             btn.setStyleSheet(small_button_style(T))
+        QTimer.singleShot(0, self._position_overlays)
 
     # ── annotation ────────────────────────────────────────────────────────────
 

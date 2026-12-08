@@ -84,3 +84,19 @@ def test_crosshair_update_inverts_display_point(plane):
 def test_crosshair_update_clamps_to_the_volume():
     updates = dict(PLANES[0].crosshair_update(-10, 999, SHAPE_ZYX))
     assert updates == {0: 0, 1: SHAPE_ZYX[1] - 1}
+
+
+@pytest.mark.parametrize("plane", PLANES, ids=lambda p: p.name)
+def test_orientation_letters_are_opposite_pairs(plane):
+    top, bottom, left, right = plane.orientation
+    opposite = {"A": "P", "P": "A", "S": "I", "I": "S", "R": "L", "L": "R"}
+    assert opposite[top] == bottom
+    assert opposite[left] == right
+
+
+def test_orientation_letters_follow_the_displayed_axes():
+    # Axial: R left, L right, A up, P down. Coronal: S up, I down, R to L.
+    # Sagittal: A left, P right, S up, I down.
+    assert PLANES[0].orientation == ("A", "P", "R", "L")
+    assert PLANES[1].orientation == ("S", "I", "R", "L")
+    assert PLANES[2].orientation == ("S", "I", "A", "P")

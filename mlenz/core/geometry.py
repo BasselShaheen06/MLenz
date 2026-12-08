@@ -29,6 +29,8 @@ class Plane:
         row: Component of ``(x, y, z)`` shown top to bottom.
         flip_rows: Whether ``row`` increases upward in the image, which is
             how coronal and sagittal slices are conventionally drawn.
+        orientation: Anatomical letters at the ``(top, bottom, left, right)``
+            edges of the slice, assuming an LPS volume.
     """
 
     index: int
@@ -38,6 +40,7 @@ class Plane:
     col: int
     row: int
     flip_rows: bool
+    orientation: tuple[str, str, str, str]
 
     def take_slice(self, data: np.ndarray, index: int) -> np.ndarray:
         """Return the 2-D slice at ``index``, oriented for display."""
@@ -94,6 +97,7 @@ PLANES: tuple[Plane, ...] = (
         col=0,
         row=1,
         flip_rows=False,
+        orientation=("A", "P", "R", "L"),
     ),
     Plane(
         index=1,
@@ -103,6 +107,7 @@ PLANES: tuple[Plane, ...] = (
         col=0,
         row=2,
         flip_rows=True,
+        orientation=("S", "I", "R", "L"),
     ),
     Plane(
         index=2,
@@ -112,6 +117,7 @@ PLANES: tuple[Plane, ...] = (
         col=1,
         row=2,
         flip_rows=True,
+        orientation=("S", "I", "A", "P"),
     ),
 )
 

@@ -17,6 +17,7 @@ from mlenz.core.loader import (
     guess_loader,
     load_nifti,
     load_single_dicom,
+    volume_from_array,
 )
 
 # ---------------------------------------------------------------------------
@@ -225,3 +226,28 @@ def test_volume_data_is_immutable(tmp_path):
 
     with pytest.raises(Exception):
         volume.spacing = (9.0, 9.0, 9.0)
+
+
+# The synthetic sample and any future in-memory source must be packaged the
+# same way as a file, or the renderer receives raw units instead of [0, 1].
+
+
+def test_volume_from_array_normalises_and_keeps_the_raw_range():
+    array = np.array([[-1024.0, 40.0], [400.0, 3071.0]], dtype=np.float32)
+    volume = volume_from_array(array, (1.0, 1.0, 2.0), modality="CT")
+
+    assert volume.data.min() == pytest.approx(0.0)
+    assert volume.data.max() == pytest.approx(1.0)
+    assert volume.raw_min == pytest.approx(-1024.0)
+    assert volume.raw_max == pytest.approx(3071.0)
+    assert volume.modality == "CT"
+
+
+def test_volume_from_array_promotes_a_single_slice():
+    volume = volume_from_array(np.zeros((8, 6), dtype=np.float32), (1, 1, 3))
+    assert volume.data.shape == (1, 8, 6)
+
+
+def test_volume_from_array_handles_a_uniform_volume():
+    volume = volume_from_array(np.full((2, 2, 2), 7.0), (1, 1, 1))
+    assert volume.data.max() == pytest.approx(0.0)

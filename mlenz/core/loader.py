@@ -209,6 +209,38 @@ def guess_loader(path: str | Path) -> VolumeData:
 # Internal helpers
 # ---------------------------------------------------------------------------
 
+def volume_from_array(
+    array: np.ndarray,
+    spacing: tuple[float, float, float],
+    *,
+    modality: str | None = None,
+    meta: dict[str, str] | None = None,
+    orientation: str | None = None,
+    rescale_applied: bool = False,
+) -> VolumeData:
+    """Package an in-memory array the same way a loaded file is packaged.
+
+    The viewer works on data normalised to [0, 1] and keeps the raw range so
+    that Hounsfield-unit presets can be mapped back. Anything that builds a
+    volume without touching a file — the synthetic sample, tests — must go
+    through here or it will hand the renderer raw units by mistake.
+    """
+    if array.ndim == 2:
+        array = array[np.newaxis, ...]             # (H, W) → (1, H, W)
+
+    norm, lo, hi = _normalise(array)
+    return VolumeData(
+        norm,
+        spacing,
+        lo,
+        hi,
+        modality=modality,
+        meta=meta or {},
+        rescale_applied=rescale_applied,
+        orientation=orientation,
+    )
+
+
 def _volume_from(
     image: sitk.Image, meta: dict[str, str], orientation: str
 ) -> VolumeData:
@@ -218,20 +250,13 @@ def _volume_from(
     stops a new path from quietly forgetting ``rescale_applied`` or the
     modality — both of which change how the volume is displayed.
     """
-    array = sitk.GetArrayFromImage(image)          # (Z, Y, X)
-    if array.ndim == 2:
-        array = array[np.newaxis, ...]             # (H, W) → (1, H, W)
-
-    norm, lo, hi = _normalise(array)
-    return VolumeData(
-        norm,
+    return volume_from_array(
+        sitk.GetArrayFromImage(image),                 # (Z, Y, X)
         _get_spacing(image),
-        lo,
-        hi,
         modality=meta.get("0008|0060"),
         meta=meta,
-        rescale_applied=_has_rescale(meta),
         orientation=orientation,
+        rescale_applied=_has_rescale(meta),
     )
 
 
