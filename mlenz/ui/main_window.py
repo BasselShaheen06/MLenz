@@ -18,7 +18,7 @@ from collections import OrderedDict
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QObject, QSettings, Qt, QThread, QTimer, Signal
 from PySide6.QtWidgets import (
     QApplication,
     QGridLayout,
@@ -41,8 +41,6 @@ from mlenz.core.geometry import PLANES
 from mlenz.core.loader import (
     VolumeData,
     guess_loader,
-    load_dicom_series,
-    load_single_dicom,
 )
 from mlenz.core.renderer import VolumeRenderer
 from mlenz.core.windowing import (
@@ -53,6 +51,7 @@ from mlenz.core.windowing import (
 )
 from mlenz.log import get_logger
 from mlenz.ui.controls import TopBar
+from mlenz.ui.start import StartScreen
 from mlenz.ui.styles import secondary_button
 from mlenz.ui.theme import DARK, theme
 from mlenz.ui.tour import TourOverlay, TourStep
@@ -72,6 +71,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("MLenz")
         self.setGeometry(80, 80, 1480, 880)
+        self.setAcceptDrops(True)
 
         # Volume state
         self._volume:     np.ndarray | None = None
@@ -97,6 +97,7 @@ class MainWindow(QMainWindow):
         self._loading = False
         self._load_thread: QThread | None = None
         self._load_worker: LoadWorker | None = None
+        self._recent: list[str] = []
 
         # VTK renderer
         self._renderer = VolumeRenderer()
@@ -128,7 +129,7 @@ class MainWindow(QMainWindow):
         )
         self.setStatusBar(self._status)
         self._status.showMessage(
-            "Load a NIfTI (.nii/.nii.gz) or DICOM (.dcm) file to begin"
+            "Open a study to begin — DICOM series, NIfTI, NRRD, or the sample CT"
         )
 
         # Root widget
@@ -158,35 +159,16 @@ class MainWindow(QMainWindow):
         vp_lay.setSpacing(0)
         content_lay.addWidget(self._vp_area, stretch=1)
 
-        # Start screen
-        self._start_screen = QWidget(root)
+        # Start screen: an empty state, not a timed splash.
+        self._start_screen = StartScreen(root)
         self._start_screen.setVisible(True)
-        self._start_screen.setStyleSheet(
-            "background: qlineargradient("
-            "x1:0, y1:0, x2:1, y2:1, "
-            "stop:0 #081012, stop:0.2 #08343A, stop:0.4 #0F6E5A, "
-            "stop:0.6 #D4A500, stop:0.8 #D65A00, stop:1 #7A1B52);"
-        )
-        start_lay = QVBoxLayout(self._start_screen)
-        start_lay.setContentsMargins(0, 0, 0, 0)
-        start_lay.setSpacing(0)
-
-        self._start_overlay = QWidget(self._start_screen)
-        self._start_overlay.setStyleSheet("background: rgba(0, 0, 0, 0.2);")
-        overlay_lay = QVBoxLayout(self._start_overlay)
-        overlay_lay.setContentsMargins(0, 0, 0, 0)
-        overlay_lay.setAlignment(Qt.AlignCenter)
-
-        title = QLabel("MLenz")
-        title.setStyleSheet(
-            "color:#E0F2F1; font-size:56px; font-weight:900;"
-            "background: transparent;"
-        )
-        overlay_lay.addWidget(title)
-
-        start_lay.addWidget(self._start_overlay, stretch=1)
+        self._start_screen.open_file.connect(self._open_file_dialog)
+        self._start_screen.open_folder.connect(self._open_folder_dialog)
+        self._start_screen.try_sample.connect(self._load_sample)
+        self._start_screen.recent_selected.connect(self._open_path)
         self._start_screen.setGeometry(root.rect())
-        QTimer.singleShot(5000, self._hide_start_screen)
+        self._recent = self._read_recent()
+        self._start_screen.set_recent([Path(p) for p in self._recent])
 
         # Tour overlay
         self._tour_overlay = TourOverlay(root)
@@ -371,8 +353,130 @@ class MainWindow(QMainWindow):
             vp.preset_selected.connect(self._on_preset_selected)
 
     # =========================================================================
-    # Load
+    # Opening studies
     # =========================================================================
+
+    def _open_file_dialog(self) -> None:
+        from PySide6.QtWidgets import QFileDialog
+
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Open a study",
+            "",
+            "Medical images (*.dcm *.nii *.nii.gz *.nrrd *.mha *.mhd)"
+            ";;All files (*)",
+        )
+        if path:
+            self._open_path(path)
+
+    def _open_folder_dialog(self) -> None:
+        from PySide6.QtWidgets import QFileDialog
+
+        directory = QFileDialog.getExistingDirectory(
+            self, "Open a folder of DICOM slices", ""
+        )
+        if directory:
+            self._open_path(directory)
+
+    def _open_path(self, path: str | Path) -> None:
+        """Open whatever the user pointed at: a file or a series folder.
+
+        Every entry point funnels through here — toolbar buttons, the start
+        screen, recents and drag-and-drop — so they cannot disagree about
+        what a given path means.
+        """
+        if self._loading:
+            self._status.showMessage("Loading already in progress")
+            return
+        target = Path(path)
+        if not target.exists():
+            self._forget_recent(target)
+            self._status.showMessage(f"Not found: {target}")
+            return
+        name = target.name or str(target)
+        self._start_load(name, lambda: guess_loader(target), f"Loading {name} …")
+        self._remember(target)
+
+    def _load_sample(self) -> None:
+        """Open a synthetic head CT generated in memory.
+
+        This is the trial: it needs no download, no sample file and no
+        patient data, and it is the same phantom used by the tests.
+        """
+        if self._loading:
+            return
+        from mlenz.core.phantom import head_ct
+
+        data = head_ct()
+        volume = VolumeData(
+            data=data,
+            spacing=(1.5, 1.5, 3.0),
+            raw_min=float(data.min()),
+            raw_max=float(data.max()),
+            modality="CT",
+            orientation="LPS",
+            meta={"SeriesDescription": "Synthetic head CT"},
+            rescale_applied=True,
+        )
+        self._hide_start_screen()
+        self._on_load_finished(volume, "Synthetic head CT")
+
+    # -- recents ------------------------------------------------------------
+
+    def _read_recent(self) -> list[str]:
+        saved = QSettings("MLenz", "MLenz").value("recent", [])
+        if isinstance(saved, str):
+            saved = [saved]
+        return [str(item) for item in (saved or [])][:6]
+
+    def _remember(self, path: Path) -> None:
+        entry = str(path)
+        recent = [item for item in self._recent if item != entry]
+        recent.insert(0, entry)
+        self._recent = recent[:6]
+        self._save_recent()
+
+    def _forget_recent(self, path: Path) -> None:
+        entry = str(path)
+        if entry in self._recent:
+            self._recent.remove(entry)
+            self._save_recent()
+
+    def _save_recent(self) -> None:
+        QSettings("MLenz", "MLenz").setValue("recent", self._recent)
+        screen = getattr(self, "_start_screen", None)
+        if screen is not None:
+            screen.set_recent([Path(item) for item in self._recent])
+
+    # -- drag and drop ------------------------------------------------------
+
+    def dragEnterEvent(self, event) -> None:
+        if self._has_local_files(event):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event) -> None:
+        if self._has_local_files(event):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event) -> None:
+        paths = [
+            url.toLocalFile()
+            for url in event.mimeData().urls()
+            if url.isLocalFile()
+        ]
+        if not paths:
+            event.ignore()
+            return
+        event.acceptProposedAction()
+        self._open_path(paths[0])
+
+    @staticmethod
+    def _has_local_files(event) -> bool:
+        return any(url.isLocalFile() for url in event.mimeData().urls())
 
     def _start_load(self, source_name: str, loader_fn, status_message: str):
         if self._loading:
@@ -418,12 +522,7 @@ class MainWindow(QMainWindow):
                 "Please select a .nii or .nii.gz file.",
             )
             return
-        name = Path(path).name
-        self._start_load(
-            name,
-            lambda: guess_loader(path),
-            f"Loading {name} …",
-        )
+        self._open_path(path)
 
     def _load_dicom(self):
         from PySide6.QtWidgets import QFileDialog
@@ -440,12 +539,7 @@ class MainWindow(QMainWindow):
                 "Please select a .dcm file.",
             )
             return
-        name = Path(path).name
-        self._start_load(
-            name,
-            lambda: load_single_dicom(path),
-            f"Loading DICOM file {name} …",
-        )
+        self._open_path(path)
 
     def _load_series(self):
         if self._loading:
@@ -457,12 +551,7 @@ class MainWindow(QMainWindow):
         )
         if not directory:
             return
-        name = Path(directory).name
-        self._start_load(
-            name,
-            lambda: load_dicom_series(directory),
-            f"Loading DICOM series {name} …",
-        )
+        self._open_path(directory)
 
     def _on_load_finished(self, volume: VolumeData, name: str):
         self._volume = volume.data
@@ -480,6 +569,8 @@ class MainWindow(QMainWindow):
 
     def _on_load_failed(self, message: str):
         self._set_loading_state(False, f"Error: {message}")
+        if self._volume is None:
+            self._show_start_screen()
 
     def _set_loading_state(self, loading: bool, message: str | None):
         self._loading = loading
@@ -488,6 +579,10 @@ class MainWindow(QMainWindow):
         self._top_bar.set_controls_enabled(not loading)
         self._loading_overlay.setVisible(loading)
         if loading:
+            # The loading overlay lives under the viewports, so a start
+            # screen left on top would hide the only sign that work is
+            # happening.
+            self._hide_start_screen()
             QApplication.setOverrideCursor(Qt.WaitCursor)
             self._loading_overlay.raise_()
         else:
@@ -496,6 +591,13 @@ class MainWindow(QMainWindow):
     def _hide_start_screen(self) -> None:
         if self._start_screen is not None:
             self._start_screen.setVisible(False)
+
+    def _show_start_screen(self) -> None:
+        screen = getattr(self, "_start_screen", None)
+        if screen is not None:
+            screen.set_recent([Path(item) for item in self._recent])
+            screen.setVisible(True)
+            screen.raise_()
 
     def _on_load_thread_finished(self) -> None:
         self._load_thread = None
@@ -846,6 +948,7 @@ class MainWindow(QMainWindow):
         self._vtk_container.setStyleSheet("background:#000000;")
         self._top_bar.apply_theme()
         self._tour_overlay.apply_theme()
+        self._start_screen.apply_theme()
         for vp in self._vp:
             vp.apply_theme()
 
