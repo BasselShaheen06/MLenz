@@ -1,4 +1,4 @@
-"""Generate a synthetic head CT for trying the viewer.
+﻿"""Generate a synthetic head CT for trying the viewer.
 
 MLenz ships no patient data. This writes a phantom whose voxels are already in
 Hounsfield units (``RescaleSlope`` 1, ``RescaleIntercept`` -1024), so it
@@ -7,8 +7,8 @@ presets.
 
 Two layouts are available:
 
-* a **multi-frame DICOM** — one file, read as a 3-D volume (the default);
-* a **series folder** — one file per slice, which is how scanners normally
+* a **multi-frame DICOM** â€” one file, read as a 3-D volume (the default);
+* a **series folder** â€” one file per slice, which is how scanners normally
   write CT, and what the *Load Series* button expects.
 
 Usage::
@@ -26,7 +26,7 @@ from pathlib import Path
 
 import numpy as np
 from pydicom.dataset import FileDataset, FileMetaDataset
-from pydicom.uid import ExplicitVRLittleEndian, generate_uid
+from pydicom.uid import ExplicitVRLittleEndian
 
 # Allow `python tools/make_sample_ct.py` from the repository root.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -35,17 +35,33 @@ from mlenz.core.phantom import head_ct  # noqa: E402
 
 CT_IMAGE_STORAGE = "1.2.840.10008.5.1.4.1.1.2"
 
+# Fixed identifiers make the sample reproducible: regenerating it produces the
+# same bytes instead of a new UID every run. These are in the standard's
+# private example range, not real institutions.
+STUDY_UID = "1.2.826.0.1.3680043.10.999.1"
+SERIES_UID = "1.2.826.0.1.3680043.10.999.2"
+FRAME_UID = "1.2.826.0.1.3680043.10.999.3"
+INSTANCE_UID = "1.2.826.0.1.3680043.10.999.4"
+
 
 def _base_dataset(path: Path, rows: int, columns: int) -> FileDataset:
     """Create a CT dataset with the attributes every slice shares."""
     file_meta = FileMetaDataset()
     file_meta.MediaStorageSOPClassUID = CT_IMAGE_STORAGE
-    file_meta.MediaStorageSOPInstanceUID = generate_uid()
+    file_meta.MediaStorageSOPInstanceUID = INSTANCE_UID
     file_meta.TransferSyntaxUID = ExplicitVRLittleEndian
 
     ds = FileDataset(str(path), {}, file_meta=file_meta, preamble=b"\0" * 128)
     ds.SOPClassUID = file_meta.MediaStorageSOPClassUID
     ds.SOPInstanceUID = file_meta.MediaStorageSOPInstanceUID
+
+    # A DICOM instance without these three UIDs is not a valid instance, and
+    # some readers (GDCM in the browser, notably) refuse to open it at all.
+    ds.StudyInstanceUID = STUDY_UID
+    ds.SeriesInstanceUID = SERIES_UID
+    ds.FrameOfReferenceUID = FRAME_UID
+    ds.InstanceNumber = 1
+    ds.ImageType = ["ORIGINAL", "PRIMARY", "AXIAL"]
 
     ds.PatientName = "Synthetic^Phantom"
     ds.PatientID = "PHANTOM"
@@ -103,7 +119,7 @@ def write_sample_ct(
     ds.ImagePositionPatient = [0.0, 0.0, 0.0]
     ds.SliceLocation = 0.0
     ds.PixelData = _stored_pixels(hu)
-    ds.save_as(str(path))
+    ds.save_as(str(path), enforce_file_format=True)
     return path
 
 
@@ -126,12 +142,15 @@ def write_sample_ct_series(
         slice_thickness=slice_thickness,
         seed=seed,
     )
-    series_uid = generate_uid()
-
     for index in range(slices):
         path = directory / f"slice_{index:03d}.dcm"
         ds = _base_dataset(path, size, size)
-        ds.SeriesInstanceUID = series_uid
+        # One instance per slice: readers group by SeriesInstanceUID and need a
+        # distinct SOPInstanceUID to keep the slices apart.
+        instance_uid = f"{INSTANCE_UID}.{index + 1}"
+        ds.file_meta.MediaStorageSOPInstanceUID = instance_uid
+        ds.SOPInstanceUID = instance_uid
+        ds.InstanceNumber = index + 1
         ds.PixelSpacing = [spacing, spacing]
         ds.SliceThickness = slice_thickness
         ds.SpacingBetweenSlices = slice_thickness
@@ -139,7 +158,7 @@ def write_sample_ct_series(
         ds.ImagePositionPatient = [0.0, 0.0, float(index) * slice_thickness]
         ds.SliceLocation = float(index) * slice_thickness
         ds.PixelData = _stored_pixels(hu[index])
-        ds.save_as(str(path))
+        ds.save_as(str(path), enforce_file_format=True)
 
     return directory
 
@@ -194,3 +213,4 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

@@ -1,0 +1,23 @@
+{
+  "name": "mlenz-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "MLenz in the browser: MPR and windowing, no install.",
+  "scripts": {
+    "predev": "node scripts/sync-assets.mjs",
+    "dev": "vite",
+    "prebuild": "node scripts/sync-assets.mjs",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "check": "node scripts/interactions.mjs"
+  },
+  "dependencies": {
+    "@itk-wasm/dicom": "^7.6.4",
+    "@itk-wasm/image-io": "^1.6.1"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vite": "^7.1.12"
+  }
+}

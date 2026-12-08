@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MLenz — a medical image viewer in the browser</title>
+    <meta
+      name="description"
+      content="MPR and windowing for CT and MRI, in the browser. Nothing is uploaded: the files never leave your machine."
+    />
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <div class="brand">
+          <span class="mark">MLenz</span>
+          <span class="tag">browser preview</span>
+        </div>
+
+        <div class="spacer"></div>
+
+        <span class="readout" id="readout">No study</span>
+
+        <label class="field">
+          <span class="sr-only">Window preset</span>
+          <select id="preset" disabled>
+            <option>Preset</option>
+          </select>
+        </label>
+
+        <div class="seg" role="group" aria-label="Theme">
+          <button type="button" data-mode="light">Light</button>
+          <button type="button" data-mode="dark">Dark</button>
+        </div>
+
+        <button type="button" class="btn ghost" id="reset" disabled>Reset</button>
+        <button type="button" class="btn primary" id="open">Open</button>
+      </header>
+
+      <main class="stage">
+        <!-- Before a study is open the stage is an empty state, not a splash:
+             it waits for the user and explains the gestures. -->
+        <section class="start" id="start">
+          <div class="drop" id="drop">
+            <p class="kicker">No study open</p>
+            <h1>Drop a scan here</h1>
+            <p class="lede">
+              DICOM series, NIfTI or NRRD. Reading happens in this tab — the
+              files never leave your machine.
+            </p>
+            <div class="row">
+              <button type="button" class="btn primary" id="start-open">
+                Open files
+              </button>
+              <button type="button" class="btn" id="start-folder">
+                Open folder
+              </button>
+            </div>
+            <p class="or">or try a phantom</p>
+            <div class="row">
+              <button type="button" class="btn subtle" id="sample-ct">
+                Sample CT
+              </button>
+              <button type="button" class="btn subtle" id="sample-mr">
+                Sample MRI
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section class="grid" id="grid" hidden>
+          <article class="pane info">
+            <header class="pane-head">
+              <h2>Study</h2>
+            </header>
+            <div class="info-body">
+              <dl>
+                <dt>File</dt>
+                <dd id="info-name">—</dd>
+                <dt>Dimensions</dt>
+                <dd id="info-size">—</dd>
+                <dt>Voxel size</dt>
+                <dd id="info-spacing">—</dd>
+                <dt>Intensity</dt>
+                <dd id="info-range">—</dd>
+                <dt>Window</dt>
+                <dd id="info-window">—</dd>
+              </dl>
+              <ul class="gestures">
+                <li><kbd>wheel</kbd> page through slices</li>
+                <li><kbd>right-drag</kbd> window and level</li>
+                <li><kbd>click</kbd> move the crosshair</li>
+              </ul>
+            </div>
+          </article>
+        </section>
+      </main>
+
+      <div class="status" id="status" role="status" aria-live="polite"></div>
+    </div>
+
+    <input
+      type="file"
+      id="file-input"
+      multiple
+      hidden
+      accept=".dcm,.dicom,.nii,.nii.gz,.nrrd,.mha,.mhd,.png,.jpg,.jpeg,.tif,.tiff"
+    />
+    <input type="file" id="folder-input" webkitdirectory hidden />
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,6 @@
+node_modules/
+dist/
+# Copied from node_modules and from the Python project by
+# scripts/sync-assets.mjs; not worth committing twice.
+public/pipelines/
+public/samples/

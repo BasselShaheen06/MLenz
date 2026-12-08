@@ -121,6 +121,21 @@ python tools/make_sample_ct.py --slices 64 --size 160
 Real `.dcm` files are git-ignored; `samples/` is the single exception, and it is
 synthetic by construction.
 
+### In the browser
+
+The same viewer, reduced to MPR and windowing, also runs without installing
+anything:
+
+```bash
+cd web
+npm install
+npm run dev
+```
+
+It reads DICOM series, NIfTI and NRRD with itk-wasm and draws with a canvas per
+plane, using the same `mlenz/ui/tokens.json` as the desktop build. See
+[`web/README.md`](web/README.md) for the build, the deployment and the limits.
+
 ---
 
 ## Documentation
