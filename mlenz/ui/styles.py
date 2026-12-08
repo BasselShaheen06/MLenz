@@ -278,10 +278,8 @@ def slider_style(T: dict) -> str:
             height:4px; background:{T['border_med']}; border-radius:2px;
         }}
         /* A window/level slider is not a progress bar: filling the track
-           left-to-right implies completion, so the track stays uniform. */
-        QSlider::sub-page:horizontal {{
-            background:{T['border_med']}; border-radius:2px;
-        }}
+           left-to-right implies completion, so no sub-page is styled at all
+           and the groove stays uniform. */
         QSlider::handle:horizontal {{
             width:12px; height:12px; margin:-4px 0;
             background:{T['accent']};
@@ -290,8 +288,11 @@ def slider_style(T: dict) -> str:
         }}
         QSlider::handle:horizontal:hover {{ background:{T['accent_h']}; }}
         QSlider::handle:horizontal:pressed {{ background:{T['accent_p']}; }}
-        QSlider:disabled::groove:horizontal {{ background:{T['border']}; }}
-        QSlider:disabled::handle:horizontal {{ background:{T['border_med']}; }}
+        /* The state must come last. ``QSlider:disabled::groove`` parses but
+           makes Qt paint the groove over the whole widget instead of the
+           4 px band. */
+        QSlider::groove:horizontal:disabled {{ background:{T['border']}; }}
+        QSlider::handle:horizontal:disabled {{ background:{T['border_med']}; }}
     """
 
 

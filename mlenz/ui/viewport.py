@@ -91,6 +91,12 @@ class SliceViewport(QWidget):
         self._slice_annots: dict[int, list[pg.PlotDataItem]] = {}
         self._current_slice = 0
         self._cmap_cache: dict[str, object] = {}
+        # Hover readout: the displayed slice is normalised, so keep the raw
+        # range to report a real Hounsfield value rather than 0.63.
+        self._slice_norm: np.ndarray | None = None
+        self._value_range = (0.0, 1.0)
+        self._value_unit = ""
+        self._wl_drag: tuple[QPointF, int, int] | None = None
 
         T = theme.palette()
         self.setObjectName("sliceViewport")
@@ -139,8 +145,12 @@ class SliceViewport(QWidget):
         self._slice_lbl.setStyleSheet(
             f"color:{T['text_sec']}; font-size:10px; background:transparent;"
         )
+        self._value_lbl = QLabel("")
+        self._value_lbl.setObjectName("valueReadout")
         lay.addWidget(self._title_lbl)
         lay.addStretch()
+        lay.addWidget(self._value_lbl)
+        lay.addSpacing(8)
         lay.addWidget(self._slice_lbl)
         return self._title_bar
 
@@ -182,6 +192,13 @@ class SliceViewport(QWidget):
         vb.mousePressEvent   = self._annot_press
         vb.mouseMoveEvent    = self._annot_move
         vb.mouseReleaseEvent = self._annot_release
+        vb.wheelEvent        = self._wheel
+
+        # The wheel walks slices, the way every other viewer works; holding
+        # Ctrl keeps pyqtgraph's zoom for the rare time it is wanted.
+        self._pg_view.getView().scene().sigMouseMoved.connect(
+            self._hover_moved
+        )
 
         return self._pg_view
 
@@ -245,10 +262,11 @@ class SliceViewport(QWidget):
         self._cmap_combo.addItems(COLORMAPS)
         self._cmap_combo.setStyleSheet(combo_style(T, 10))
         self._cmap_combo.setToolTip("Colormap for this plane")
+        self._cmap_combo.setFixedWidth(104)
         self._cmap_combo.currentTextChanged.connect(
             lambda name: self.cmap_changed.emit(self._plane_index, name)
         )
-        r1.addWidget(self._cmap_combo, stretch=1)
+        r1.addWidget(self._cmap_combo)
 
         r1.addWidget(self._wl_label("W"))
         self._w_slider = mini_slider(1, 200, 100, T)
@@ -304,11 +322,14 @@ class SliceViewport(QWidget):
 
         r2.addStretch()
 
+        self._hint_lbl = QLabel("wheel: slice   ·   right-drag: window / level")
+        self._hint_lbl.setObjectName("stripHint")
+        # One hint on screen is help; three is noise.
+        self._hint_lbl.setVisible(self._plane_index == 0)
+        r2.addWidget(self._hint_lbl)
+
         self._status_lbl = QLabel("")
-        self._status_lbl.setStyleSheet(
-            f"color:{T['accent']}; font-size:10px; "
-            "background:transparent; font-style:italic;"
-        )
+        self._status_lbl.setObjectName("stripStatus")
         r2.addWidget(self._status_lbl)
         lay.addLayout(r2)
         return self._ctrl_bar
@@ -326,6 +347,10 @@ class SliceViewport(QWidget):
             f" background:{T['panel']};"
             f" border-bottom:1px solid {T['border']};"
             " }"
+            "QLabel#valueReadout {"
+            f" color:{T['text']}; font-size:10px; font-weight:600;"
+            " background:transparent; border:none;"
+            " }"
         )
 
     @staticmethod
@@ -338,6 +363,14 @@ class SliceViewport(QWidget):
             " }"
             "QLabel#wlKey {"
             f" color:{T['text_sec']}; font-size:10px; font-weight:600;"
+            " background:transparent; border:none;"
+            " }"
+            "QLabel#stripHint {"
+            f" color:{T['text_ter']}; font-size:9px;"
+            " background:transparent; border:none;"
+            " }"
+            "QLabel#stripStatus {"
+            f" color:{T['accent']}; font-size:10px; font-style:italic;"
             " background:transparent; border:none;"
             " }"
         )
@@ -511,6 +544,12 @@ class SliceViewport(QWidget):
         finally:
             self._applying_window = False
 
+    def set_value_scale(self, lo: float, hi: float, unit: str = "") -> None:
+        """Describe the raw range so hover can report real units, not [0, 1]."""
+        self._value_range = (float(lo), float(hi))
+        self._value_unit = unit
+        self._value_lbl.setText("")
+
     def set_colormap(self, name: str) -> None:
         self._cmap_combo.blockSignals(True)
         self._cmap_combo.setCurrentText(name)
@@ -534,6 +573,7 @@ class SliceViewport(QWidget):
         lo = window_center - window_width / 2.0
         hi = window_center + window_width / 2.0
         data = np.clip((slice_data - lo) / max(hi - lo, 1e-6), 0.0, 1.0)
+        self._slice_norm = slice_data
         self._pg_view.setImage(
             data, autoRange=False, autoLevels=False, levels=(0.0, 1.0)
         )
@@ -647,6 +687,14 @@ class SliceViewport(QWidget):
             self._live_item = None
 
     def _annot_press(self, event) -> None:
+        if event.button() == Qt.RightButton:
+            # Radiology convention: right-drag adjusts window and level.
+            self._wl_drag = (
+                event.pos(), self._w_slider.value(), self._l_slider.value()
+            )
+            self._pg_view.getView().setCursor(Qt.SizeAllCursor)
+            event.accept()
+            return
         if not self._annotating or event.button() != Qt.LeftButton:
             type(self._pg_view.getView()).mousePressEvent(
                 self._pg_view.getView(), event
@@ -660,6 +708,16 @@ class SliceViewport(QWidget):
         event.accept()
 
     def _annot_move(self, event) -> None:
+        if self._wl_drag is not None:
+            start, width0, centre0 = self._wl_drag
+            delta = event.pos() - start
+            # Right widens the window, up brightens the image.
+            width = width0 + delta.x() * 0.5
+            centre = centre0 - delta.y() * 0.5
+            self._w_slider.setValue(int(max(1, min(200, width))))
+            self._l_slider.setValue(int(max(0, min(100, centre))))
+            event.accept()
+            return
         if not self._annotating or not self._current_stroke:
             type(self._pg_view.getView()).mouseMoveEvent(
                 self._pg_view.getView(), event
@@ -671,6 +729,13 @@ class SliceViewport(QWidget):
         event.accept()
 
     def _annot_release(self, event) -> None:
+        if self._wl_drag is not None:
+            self._wl_drag = None
+            self._pg_view.getView().setCursor(
+                Qt.CrossCursor if self._annotating else Qt.ArrowCursor
+            )
+            event.accept()
+            return
         if not self._annotating:
             type(self._pg_view.getView()).mouseReleaseEvent(
                 self._pg_view.getView(), event
@@ -688,6 +753,40 @@ class SliceViewport(QWidget):
         self._current_stroke.clear()
         self._refresh_annotations_visibility()
         event.accept()
+
+    def _wheel(self, event) -> None:
+        """Wheel walks slices. Ctrl falls through to pyqtgraph's zoom."""
+        if event.modifiers() & Qt.ControlModifier:
+            type(self._pg_view.getView()).wheelEvent(
+                self._pg_view.getView(), event
+            )
+            return
+        step = event.angleDelta().y()
+        if not step:
+            event.ignore()
+            return
+        self._slider.setValue(self._slider.value() + (1 if step > 0 else -1))
+        event.accept()
+
+    def _hover_moved(self, scene_pos) -> None:
+        """Report the value under the cursor in the title bar."""
+        if self._slice_norm is None:
+            return
+        item = self._pg_view.getImageItem()
+        if item is None:
+            return
+        local = item.mapFromScene(scene_pos)
+        rows, cols = self._slice_norm.shape[:2]
+        col, row = int(math.floor(local.x())), int(math.floor(local.y()))
+        if not (0 <= col < cols and 0 <= row < rows):
+            self._value_lbl.setText("")
+            return
+        lo, hi = self._value_range
+        value = lo + float(self._slice_norm[row, col]) * (hi - lo)
+        if self._value_unit:
+            self._value_lbl.setText(f"{value:.0f} {self._value_unit}")
+        else:
+            self._value_lbl.setText(f"{value:.2f}")
 
     def _update_live_stroke(self) -> None:
         """Update the live stroke in-place — fast, no remove+add."""

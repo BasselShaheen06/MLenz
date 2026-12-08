@@ -565,8 +565,10 @@ class MainWindow(QMainWindow):
         # A window chosen for the previous volume is meaningless for this one:
         # a Bone preset left over from a CT would blow out an MRI completely.
         self._wl = [(0.5, 1.0)] * len(self._vp)
+        unit = "HU" if looks_like_ct(volume) else ""
         for vp in self._vp:
             vp.reset_wl()
+            vp.set_value_scale(volume.raw_min, volume.raw_max, unit)
         self._on_volume_loaded(name)
         self._setup_presets()
         self._hide_start_screen()
