@@ -37,6 +37,7 @@ try:
 except ImportError:
     _VTK_QT_AVAILABLE = False
 
+from mlenz.core.geometry import PLANES
 from mlenz.core.loader import (
     VolumeData,
     guess_loader,
@@ -474,15 +475,11 @@ class MainWindow(QMainWindow):
     def _on_slice_changed(self, value: int):
         """Slider moved on one of the viewports."""
         sender = self.sender()
-        if sender is self._vp[AXIAL]:
-            self._active_plane = AXIAL
-            self._crosshair[2] = value
-        elif sender is self._vp[CORONAL]:
-            self._active_plane = CORONAL
-            self._crosshair[1] = value
-        elif sender is self._vp[SAGITTAL]:
-            self._active_plane = SAGITTAL
-            self._crosshair[0] = value
+        plane = next((p for p in PLANES if self._vp[p.index] is sender), None)
+        if plane is None:
+            return
+        self._active_plane = plane.index
+        self._crosshair[plane.crosshair_axis] = value
         self._prefetch_neighbors()
         self._schedule_update()
 
@@ -491,22 +488,10 @@ class MainWindow(QMainWindow):
         if self._volume is None:
             return
         vol = self._volume
-        z, vy, vx = vol.shape
         self._active_plane = plane
 
-        if plane == AXIAL:
-            self._crosshair[0] = int(np.clip(x, 0, vx - 1))
-            self._crosshair[1] = int(np.clip(y, 0, vy - 1))
-        elif plane == CORONAL:
-            self._crosshair[0] = int(np.clip(x, 0, vx - 1))
-            self._crosshair[2] = int(np.clip(
-                z - 1 - y, 0, z - 1
-            ))
-        elif plane == SAGITTAL:
-            self._crosshair[1] = int(np.clip(x, 0, vy - 1))
-            self._crosshair[2] = int(np.clip(
-                z - 1 - y, 0, z - 1
-            ))
+        for axis, value in PLANES[plane].crosshair_update(x, y, vol.shape):
+            self._crosshair[axis] = value
 
         # Sync sliders
         self._vp[AXIAL].set_slice_index(self._crosshair[2])
@@ -523,40 +508,21 @@ class MainWindow(QMainWindow):
     def _update_all(self):
         if self._volume is None:
             return
-        vol = self._volume
-        cx, cy, cz = self._crosshair
-        z, vy, vx = vol.shape
+        shape = self._volume.shape
 
-        # Axial: slice along Z, crosshair at (cx, cy)
-        axial_slice = self._get_slice(AXIAL, cz)
-        sx, sy, sz = self._spacing
-        level, width = self._wl[AXIAL]
-        self._vp[AXIAL].display(
-            axial_slice, cx, cy,
-            pixel_spacing=(sx, sy),
-            window_center=level, window_width=width,
-            colormap=self._colormaps[AXIAL],
-        )
-
-        # Coronal: slice along Y, flip for anatomical orientation
-        coronal_slice = self._get_slice(CORONAL, cy)
-        level, width = self._wl[CORONAL]
-        self._vp[CORONAL].display(
-            coronal_slice, cx, z - 1 - cz,
-            pixel_spacing=(sx, sz),
-            window_center=level, window_width=width,
-            colormap=self._colormaps[CORONAL],
-        )
-
-        # Sagittal: slice along X, flip for anatomical orientation
-        sagittal_slice = self._get_slice(SAGITTAL, cx)
-        level, width = self._wl[SAGITTAL]
-        self._vp[SAGITTAL].display(
-            sagittal_slice, cy, z - 1 - cz,
-            pixel_spacing=(sy, sz),
-            window_center=level, window_width=width,
-            colormap=self._colormaps[SAGITTAL],
-        )
+        for plane in PLANES:
+            index = self._crosshair[plane.crosshair_axis]
+            column, row = plane.display_point(self._crosshair, shape)
+            level, width = self._wl[plane.index]
+            self._vp[plane.index].display(
+                self._get_slice(plane.index, index),
+                column,
+                row,
+                pixel_spacing=plane.pixel_spacing(self._spacing),
+                window_center=level,
+                window_width=width,
+                colormap=self._colormaps[plane.index],
+            )
 
     def _schedule_update(self) -> None:
         """Coalesce rapid changes into one repaint.
@@ -572,13 +538,7 @@ class MainWindow(QMainWindow):
             self._slice_cache.move_to_end(key)
             return self._slice_cache[key]
 
-        vol = self._volume
-        if plane == AXIAL:
-            data = vol[index, :, :]
-        elif plane == CORONAL:
-            data = np.flipud(vol[:, index, :])
-        else:
-            data = np.flipud(vol[:, :, index])
+        data = PLANES[plane].take_slice(self._volume, index)
 
         self._slice_cache[key] = data
         if len(self._slice_cache) > self._cache_max:
@@ -690,19 +650,11 @@ class MainWindow(QMainWindow):
     def _cine_step(self, plane: int) -> None:
         if self._volume is None:
             return
-        z, y, x = self._volume.shape
-        if plane == AXIAL:
-            next_idx = (self._crosshair[2] + 1) % z
-            self._crosshair[2] = next_idx
-            self._vp[AXIAL].set_slice_index(next_idx)
-        elif plane == CORONAL:
-            next_idx = (self._crosshair[1] + 1) % y
-            self._crosshair[1] = next_idx
-            self._vp[CORONAL].set_slice_index(next_idx)
-        else:
-            next_idx = (self._crosshair[0] + 1) % x
-            self._crosshair[0] = next_idx
-            self._vp[SAGITTAL].set_slice_index(next_idx)
+        spec = PLANES[plane]
+        size = self._volume.shape[spec.slice_axis]
+        next_idx = (self._crosshair[spec.crosshair_axis] + 1) % size
+        self._crosshair[spec.crosshair_axis] = next_idx
+        self._vp[plane].set_slice_index(next_idx)
 
         self._prefetch_neighbors()
         self._schedule_update()
