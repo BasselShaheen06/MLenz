@@ -145,6 +145,10 @@ class TopBar(QWidget):
         self._vr_preset_combo.setCurrentText(name)
         self._vr_preset_combo.blockSignals(False)
 
+    def set_vr_checked(self, checked: bool) -> None:
+        """Turn volume rendering on or off, emitting the usual signal."""
+        self._vr_cb.setChecked(checked)
+
     def apply_theme(self) -> None:
         self._update_theme_icon()
         T = theme.palette()

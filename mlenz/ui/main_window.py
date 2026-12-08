@@ -53,7 +53,8 @@ from mlenz.core.windowing import (
 )
 from mlenz.log import get_logger
 from mlenz.ui.controls import TopBar
-from mlenz.ui.theme import theme
+from mlenz.ui.styles import secondary_button
+from mlenz.ui.theme import DARK, theme
 from mlenz.ui.tour import TourOverlay, TourStep
 from mlenz.ui.viewport import SliceViewport
 
@@ -255,16 +256,13 @@ class MainWindow(QMainWindow):
             )
             vtk_lay.addWidget(self._vtk_widget, stretch=1)
         else:
-            placeholder = QLabel(
-                "VTK Qt integration unavailable.\n"
-                "Install vtkmodules with Qt support."
-            )
-            placeholder.setAlignment(Qt.AlignCenter)
-            placeholder.setStyleSheet(
-                f"color:{T['text_sec']}; background:#000; font-size:12px;"
-            )
             self._vtk_widget = None
-            vtk_lay.addWidget(placeholder)
+
+        # Empty state for the fourth cell. Hiding the panel left a blank
+        # rectangle with nothing explaining why; this advertises the feature
+        # and provides the switch, so the cell is never dead space.
+        self._vtk_placeholder = self._build_vtk_placeholder()
+        vtk_lay.addWidget(self._vtk_placeholder, stretch=1)
 
         self._grid.addWidget(self._vtk_container, 1, 1)
         self._grid.setRowStretch(0, 1)
@@ -272,13 +270,81 @@ class MainWindow(QMainWindow):
         self._grid.setColumnStretch(0, 1)
         self._grid.setColumnStretch(1, 1)
 
-        # Hide VTK panel by default — shown when checkbox is ticked
-        self._vtk_container.setVisible(False)
-        # Show 3rd viewport (coronal) full-width when VTK hidden
-        self._grid.setColumnStretch(1, 1)
+        self._set_vtk_visible(False)
 
         vp_lay.addLayout(self._grid, stretch=1)
         self._start_screen.raise_()
+
+    def _build_vtk_placeholder(self) -> QWidget:
+        """Card shown in the 3D cell while volume rendering is off.
+
+        The cell is a canvas, so it is black in both themes and its contents
+        are styled from the dark palette. Using the light chrome colours here
+        put near-black text on black.
+        """
+        T = DARK
+        card = QWidget()
+        card.setObjectName("vtkCard")
+        card.setAttribute(Qt.WA_StyledBackground, True)
+        lay = QVBoxLayout(card)
+        lay.setContentsMargins(24, 24, 24, 24)
+        lay.setSpacing(6)
+        lay.setAlignment(Qt.AlignCenter)
+
+        glyph = QLabel("3D")
+        glyph.setObjectName("vtkGlyph")
+        glyph.setAlignment(Qt.AlignCenter)
+        lay.addWidget(glyph)
+
+        title = QLabel("Volume rendering")
+        title.setObjectName("vtkTitle")
+        title.setAlignment(Qt.AlignCenter)
+        lay.addWidget(title)
+
+        hint = QLabel("Nothing is rendered until you ask for it.")
+        hint.setObjectName("vtkHint")
+        hint.setAlignment(Qt.AlignCenter)
+        lay.addWidget(hint)
+
+        lay.addSpacing(6)
+        self._vtk_enable_btn = secondary_button("Enable 3D", T, height="sm")
+        self._vtk_enable_btn.setToolTip("Same as ticking 3D in the toolbar")
+        self._vtk_enable_btn.clicked.connect(self._enable_vr)
+        lay.addWidget(self._vtk_enable_btn, alignment=Qt.AlignHCenter)
+
+        card.setStyleSheet(self._vtk_placeholder_style())
+        return card
+
+    def _vtk_placeholder_style(self) -> str:
+        T = DARK
+        return f"""
+            QWidget#vtkCard {{
+                background:#000000;
+                border:1px dashed {T['border_med']};
+            }}
+            QLabel#vtkGlyph {{
+                color:{T['accent']}; font-size:28px; font-weight:800;
+                background:transparent; border:none;
+            }}
+            QLabel#vtkTitle {{
+                color:{T['text']}; font-size:13px; font-weight:600;
+                background:transparent; border:none;
+            }}
+            QLabel#vtkHint {{
+                color:{T['text_ter']}; font-size:10px;
+                background:transparent; border:none;
+            }}
+        """
+
+    def _enable_vr(self) -> None:
+        self._top_bar.set_vr_checked(True)
+
+    def _set_vtk_visible(self, visible: bool) -> None:
+        """Toggle the renderer and the empty state inside the same cell."""
+        if self._vtk_widget is not None:
+            self._vtk_widget.setVisible(visible)
+        self._vtk_placeholder.setVisible(not visible)
+        self._vtk_container.setVisible(True)
 
 
     # =========================================================================
@@ -660,7 +726,7 @@ class MainWindow(QMainWindow):
         self._schedule_update()
 
     def _on_vr_visibility(self, visible: bool):
-        self._vtk_container.setVisible(visible)
+        self._set_vtk_visible(visible)
         if visible and self._vtk_widget is not None:
             self._vtk_widget.GetRenderWindow().Render()
             self._renderer.reset_camera()
@@ -777,7 +843,9 @@ class MainWindow(QMainWindow):
             f"color:{T['accent']}; font-size:11px; font-weight:700; "
             "background:transparent;"
         )
+        self._vtk_container.setStyleSheet("background:#000000;")
         self._top_bar.apply_theme()
+        self._tour_overlay.apply_theme()
         for vp in self._vp:
             vp.apply_theme()
 

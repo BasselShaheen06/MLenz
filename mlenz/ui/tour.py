@@ -14,12 +14,12 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
-    QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
-from mlenz.ui.theme import theme
+from mlenz.ui.styles import secondary_button
+from mlenz.ui.theme import FONT, RADIUS, theme
 
 
 @dataclass(frozen=True)
@@ -52,23 +52,19 @@ class TourOverlay(QWidget):
         self._panel_lay.setSpacing(8)
 
         self._title = QLabel("")
-        self._title.setStyleSheet("color:#E0F2F1; font-size:14px; font-weight:700;")
         self._title.setWordWrap(True)
         self._panel_lay.addWidget(self._title)
 
         self._body = QLabel("")
-        self._body.setStyleSheet("color:#B2DFDB; font-size:12px;")
         self._body.setWordWrap(True)
         self._panel_lay.addWidget(self._body)
 
         btn_row = QHBoxLayout()
         btn_row.setSpacing(8)
-        self._back_btn = QPushButton("Back")
-        self._next_btn = QPushButton("Next")
-        self._skip_btn = QPushButton("Skip")
-        for btn in (self._back_btn, self._next_btn, self._skip_btn):
-            btn.setFixedHeight(26)
-            btn.setStyleSheet(self._button_style())
+        T = theme.palette()
+        self._back_btn = secondary_button("Back", T, height="sm")
+        self._next_btn = secondary_button("Next", T, height="sm")
+        self._skip_btn = secondary_button("Skip", T, height="sm")
         btn_row.addWidget(self._back_btn)
         btn_row.addWidget(self._next_btn)
         btn_row.addStretch()
@@ -78,6 +74,19 @@ class TourOverlay(QWidget):
         self._back_btn.clicked.connect(self._prev)
         self._next_btn.clicked.connect(self._next)
         self._skip_btn.clicked.connect(self.stop)
+
+        self.apply_theme()
+
+    def apply_theme(self) -> None:
+        """Restyle the card and its text for the current palette."""
+        T = theme.palette()
+        self._panel.setStyleSheet(self._panel_style())
+        self._title.setStyleSheet(
+            f"color:{T['text']}; font-size:{FONT['title']}px; font-weight:700;"
+        )
+        self._body.setStyleSheet(
+            f"color:{T['text_sec']}; font-size:{FONT['body']}px;"
+        )
 
     def start(self, steps: list[TourStep]) -> None:
         if not steps:
@@ -195,17 +204,11 @@ class TourOverlay(QWidget):
         self._apply_step()
 
     def _panel_style(self) -> str:
-        return "QFrame#tourPanel { background: transparent; border: none; }"
-
-    def _button_style(self) -> str:
         T = theme.palette()
         return (
-            "QPushButton {"
-            f"background:{T['surface']}; color:{T['text']};"
-            f"border:1px solid {T['border_med']}; border-radius:5px;"
-            "font-size:11px; padding:0 10px;"
-            "}"
-            "QPushButton:hover {"
-            f"border-color:{T['accent']}; color:{T['accent']};"
+            "QFrame#tourPanel {"
+            f"background:{T['surface']};"
+            f"border:1px solid {T['border_med']};"
+            f"border-radius:{RADIUS['lg']}px;"
             "}"
         )

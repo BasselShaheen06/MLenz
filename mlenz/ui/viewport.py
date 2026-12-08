@@ -58,9 +58,11 @@ COLORMAPS = ["gray", "viridis", "plasma", "inferno",
 
 PRESET_PLACEHOLDER = "Preset"
 
-CROSSHAIR_COLOR = "#EF5350"
-CROSSHAIR_HOVER = "#FF8A80"
-ANNOT_COLOR     = "#FFD600"
+# Canvas drawing colours are tuned for the black film background, which does
+# not change with the theme. The palette's "crosshair" key is for chrome.
+CROSSHAIR_COLOR = "#FF4FA3"   # pink: where you are
+CROSSHAIR_HOVER = "#FF7FBB"
+ANNOT_COLOR     = "#FFD166"   # amber: what you drew
 ANNOT_PEAK_ALPHA = 1.0
 ANNOT_GAUSS_SIGMA = 3.0
 ANNOT_GAUSS_EXTENT = 4
@@ -208,7 +210,6 @@ class SliceViewport(QWidget):
 
         self._cmap_combo = QComboBox()
         self._cmap_combo.addItems(COLORMAPS)
-        self._cmap_combo.setFixedHeight(22)
         self._cmap_combo.setStyleSheet(combo_style(T, 10))
         self._cmap_combo.setToolTip("Colormap for this plane")
         self._cmap_combo.currentTextChanged.connect(
@@ -235,7 +236,6 @@ class SliceViewport(QWidget):
         r2.setSpacing(4)
 
         self._preset_combo = QComboBox()
-        self._preset_combo.setFixedHeight(22)
         self._preset_combo.setStyleSheet(combo_style(T, 10))
         self._preset_combo.setToolTip(
             "Clinical window preset in Hounsfield units (CT only)"
@@ -452,6 +452,8 @@ class SliceViewport(QWidget):
             f"background:{T['card_bg']}; border-top:1px solid {T['border_med']};"
         )
         self._slider.setStyleSheet(slider_style(T))
+        self._w_slider.setStyleSheet(slider_style(T))
+        self._l_slider.setStyleSheet(slider_style(T))
         self._cmap_combo.setStyleSheet(combo_style(T, 10))
         self._preset_combo.setStyleSheet(combo_style(T, 10))
         for btn in [self._play_btn, self._annot_btn,
