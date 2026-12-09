@@ -68,6 +68,19 @@ ANNOT_GAUSS_SIGMA = 3.0
 ANNOT_GAUSS_EXTENT = 4
 
 
+def wheel_step(event) -> int:
+    """Slice direction for a wheel event: +1 forward, -1 back, 0 for no turn.
+
+    pyqtgraph delivers ``QGraphicsSceneWheelEvent`` to the ViewBox, and that
+    type exposes ``delta()`` — eighths of a degree, 120 per notch — rather
+    than ``QWheelEvent.angleDelta()``.
+    """
+    delta = event.delta()
+    if delta == 0:
+        return 0
+    return 1 if delta > 0 else -1
+
+
 class SliceViewport(QWidget):
 
     slice_changed   = Signal(int)
@@ -757,15 +770,20 @@ class SliceViewport(QWidget):
     def _wheel(self, event) -> None:
         """Wheel walks slices. Ctrl falls through to pyqtgraph's zoom."""
         if event.modifiers() & Qt.ControlModifier:
+            # ``event`` is a scene event, which is what ViewBox.wheelEvent
+            # expects; calling it through the class avoids the instance
+            # attribute installed above (that attribute is this method).
             type(self._pg_view.getView()).wheelEvent(
                 self._pg_view.getView(), event
             )
             return
-        step = event.angleDelta().y()
+        # Scene wheel events expose delta() — eighths of a degree, so 120 per
+        # notch — while QWheelEvent has angleDelta(). See wheel_step().
+        step = wheel_step(event)
         if not step:
             event.ignore()
             return
-        self._slider.setValue(self._slider.value() + (1 if step > 0 else -1))
+        self._slider.setValue(self._slider.value() + step)
         event.accept()
 
     def _hover_moved(self, scene_pos) -> None:

@@ -183,17 +183,72 @@ function setStatus(message: string, kind: "info" | "error" | "busy" = "info"): v
 }
 
 function describeError(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  return `the reader stopped with code ${String(error)}, which usually means the file is not a valid image`;
+  const text =
+    error instanceof Error ? error.message : `the reader stopped with code ${String(error)}`;
+  // GDCM's own message is famously unhelpful; the usual cause is a DICOM
+  // header without the file-meta group that the browser reader insists on.
+  if (text.includes("Build module in Debug mode")) {
+    return "the DICOM header is incomplete — this usually means the file-meta group is missing. Re-save it with a DICOM tool, or use a NIfTI version";
+  }
+  if (error instanceof Error) return text;
+  return `${text}, which usually means the file is not a valid NIfTI, DICOM or NRRD volume`;
 }
 
 // ── loading ────────────────────────────────────────────────────────────────
 
-/** Anything without a known image extension is probably a DICOM instance. */
-function isDicom(file: File): boolean {
-  const name = file.name.toLowerCase();
-  if (name.endsWith(".dcm") || name.endsWith(".dicom")) return true;
-  return !/\.(nii|nii\.gz|nrrd|mha|mhd|png|jpe?g|tiff?)$/.test(name);
+// What the readers handle. A DICOM instance may have no extension at all
+// (scanners write `IM0001`), so those are recognised by the `DICM` magic
+// rather than assumed — otherwise any stray file would be sent to GDCM.
+const DICOM_NAME = /\.(dcm|dicom|ima)$/i;
+const VOLUME_NAME = /\.(nii|nii\.gz|nrrd|mha|mhd)$/i;
+const SUPPORTED =
+  "NIfTI (.nii, .nii.gz), DICOM (.dcm, .ima, or a folder of slices) or NRRD (.nrrd)";
+
+async function isDicom(file: File): Promise<boolean> {
+  // DICOMDIR is an index, not an image; GDCM should not try to stack it.
+  if (file.name.toUpperCase() === "DICOMDIR") return false;
+  if (DICOM_NAME.test(file.name)) return true;
+  if (file.name.includes(".")) return false;
+  const head = new Uint8Array(await file.slice(128, 132).arrayBuffer());
+  return (
+    head.length === 4 &&
+    head[0] === 0x44 && // D
+    head[1] === 0x49 && // I
+    head[2] === 0x43 && // C
+    head[3] === 0x4d //   M
+  );
+}
+
+interface LoadPlan {
+  dicoms: File[];
+  volume: File | null;
+}
+
+/** Decide what to read, or refuse the selection before touching the wasm. */
+async function planLoad(files: File[]): Promise<LoadPlan> {
+  const flags = await Promise.all(files.map(isDicom));
+  const dicoms = files.filter((_, index) => flags[index]);
+  const volumes = files.filter((file) => VOLUME_NAME.test(file.name));
+
+  if (dicoms.length && volumes.length) {
+    throw new Error(
+      "that selection mixes a DICOM series with a NIfTI or NRRD file; open one study at a time",
+    );
+  }
+  if (dicoms.length) return { dicoms, volume: null };
+  if (volumes.length === 1) return { dicoms: [], volume: volumes[0] };
+  if (volumes.length > 1) {
+    throw new Error(
+      "select one NIfTI or NRRD file at a time, or drop a DICOM folder as a series",
+    );
+  }
+
+  const names = files.slice(0, 3).map((file) => `"${file.name}"`).join(", ");
+  const rest = files.length > 3 ? ` and ${files.length - 3} more` : "";
+  throw new Error(
+    `${names}${rest} ${files.length === 1 ? "is" : "are"} not a volume this preview reads. ` +
+      `Use ${SUPPORTED}`,
+  );
 }
 
 async function load(files: File[]): Promise<void> {
@@ -201,27 +256,33 @@ async function load(files: File[]): Promise<void> {
 
   setStatus("Reading…", "busy");
   try {
-    const dicoms = files.filter(isDicom);
+    const plan = await planLoad(files);
     let volume: Volume;
 
-    if (dicoms.length) {
+    if (plan.dicoms.length) {
       const result = await readImageDicomFileSeries({
-        inputImages: dicoms,
+        inputImages: plan.dicoms,
         // One file is a multi-frame instance; a folder is already a series and
         // GDCM sorts it by position.
-        singleSortedSeries: dicoms.length === 1,
+        singleSortedSeries: plan.dicoms.length === 1,
       });
-      volume = fromImage(result.outputImage, dicoms[0].name, "HU");
+      const name =
+        plan.dicoms.length === 1
+          ? plan.dicoms[0].name
+          : `${plan.dicoms.length} DICOM slices`;
+      volume = fromImage(result.outputImage, name, "HU");
     } else {
-      const file = files[0];
+      const file = plan.volume;
+      if (!file) throw new Error(`use ${SUPPORTED}`);
       const { image } = await readImage(file);
       volume = fromImage(image, file.name, "");
     }
 
+    const read = plan.dicoms.length || 1;
     openVolume(volume);
     setStatus(
-      `${volume.name} — ${volume.size.join(" × ")} voxels, ${files.length} file${
-        files.length === 1 ? "" : "s"
+      `${volume.name} — ${volume.size.join(" × ")} voxels, ${read} file${
+        read === 1 ? "" : "s"
       } read locally`,
     );
   } catch (error) {

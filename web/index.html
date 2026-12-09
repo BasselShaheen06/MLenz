@@ -45,8 +45,8 @@
             <p class="kicker">No study open</p>
             <h1>Drop a scan here</h1>
             <p class="lede">
-              DICOM series, NIfTI or NRRD. Reading happens in this tab — the
-              files never leave your machine.
+              NIfTI or DICOM (one file, or a folder of slices in Chrome or Edge),
+              plus NRRD. Reading happens in this tab — nothing is uploaded.
             </p>
             <div class="row">
               <button type="button" class="btn primary" id="start-open">
@@ -104,7 +104,7 @@
       id="file-input"
       multiple
       hidden
-      accept=".dcm,.dicom,.nii,.nii.gz,.nrrd,.mha,.mhd,.png,.jpg,.jpeg,.tif,.tiff"
+      accept=".dcm,.dicom,.ima,.nii,.nii.gz,.nrrd,.mha,.mhd"
     />
     <input type="file" id="folder-input" webkitdirectory hidden />
 

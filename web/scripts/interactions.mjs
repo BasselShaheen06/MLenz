@@ -21,6 +21,20 @@ try {
   await browser.goto(base);
   await browser.waitFor("!!document.querySelector('#sample-ct')");
 
+  // 0. An unsupported file is refused with an explanation, and nothing loads.
+  await browser.evaluate(`(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(["not an image"], "notes.txt", { type: "text/plain" }));
+    window.dispatchEvent(
+      new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }),
+    );
+  })()`);
+  await sleep(400);
+  results.rejected = await browser.evaluate("document.querySelector('#status').textContent");
+  results.rejectedStayedEmpty = await browser.evaluate(
+    "document.querySelector('#grid').hidden",
+  );
+
   // 1. Load the CT sample.
   await browser.evaluate("document.querySelector('#sample-ct').click()");
   await browser.waitFor("!document.querySelector('#grid').hidden", 30000);

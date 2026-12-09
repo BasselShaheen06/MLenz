@@ -19,7 +19,6 @@ from pathlib import Path
 from PySide6.QtCore import QPointF, Qt, Signal
 from PySide6.QtGui import (
     QColor,
-    QFontMetrics,
     QPainter,
     QPainterPath,
     QPen,
@@ -116,7 +115,10 @@ class _RecentRow(QFrame):
 
     def set_path(self, path: Path) -> None:
         self._path = path
-        metrics = QFontMetrics(self._name.font())
+        # Ask the widget for its resolved metrics. Building QFontMetrics from
+        # a stylesheet font (which is sized in pixels) makes Qt complain about
+        # a point size of -1 on some platforms.
+        metrics = self._name.fontMetrics()
         self._name.setText(metrics.elidedText(path.name, Qt.ElideMiddle, 470))
         self._where.setText(
             metrics.elidedText(str(path.parent), Qt.ElideMiddle, 470)

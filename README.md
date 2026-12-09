@@ -136,6 +136,10 @@ It reads DICOM series, NIfTI and NRRD with itk-wasm and draws with a canvas per
 plane, using the same `mlenz/ui/tokens.json` as the desktop build. See
 [`web/README.md`](web/README.md) for the build, the deployment and the limits.
 
+Need a real study to open? [`web/README.md`](web/README.md#where-to-get-data)
+lists public DICOM and NIfTI sources — TCIA, the OsiriX library, pydicom's test
+files — alongside the synthetic sample that ships here.
+
 ---
 
 ## Documentation
