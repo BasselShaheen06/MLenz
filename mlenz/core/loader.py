@@ -227,6 +227,12 @@ def volume_from_array(
     """
     if array.ndim == 2:
         array = array[np.newaxis, ...]             # (H, W) → (1, H, W)
+    if array.ndim != 3:
+        raise ValueError(
+            f"Expected a 3-D volume, got {array.ndim} dimensions {array.shape}. "
+            "MLenz reads one spatial volume; split time series and multi-channel "
+            "stacks before opening them."
+        )
 
     norm, lo, hi = _normalise(array)
     return VolumeData(
@@ -249,15 +255,44 @@ def _volume_from(
     Every loader ends here. Keeping the construction in one place is what
     stops a new path from quietly forgetting ``rescale_applied`` or the
     modality — both of which change how the volume is displayed.
+
+    Colour and vector pixels are collapsed to one value per voxel here:
+    a palette-colour ultrasound otherwise arrives as ``(Z, Y, X, 3)`` and
+    the viewer, which indexes three axes, fails on unpacking.
     """
+    array = sitk.GetArrayFromImage(image)
+    components = image.GetNumberOfComponentsPerPixel()
+    if components > 1:
+        array = _to_grayscale(array, components)
+    if array.ndim != 3:
+        raise ValueError(
+            f"Expected a 3-D volume, got {array.ndim} dimensions {array.shape}. "
+            "MLenz reads one spatial volume; split time series and multi-channel "
+            "stacks before opening them."
+        )
     return volume_from_array(
-        sitk.GetArrayFromImage(image),                 # (Z, Y, X)
+        array,                                         # (Z, Y, X)
         _get_spacing(image),
         modality=meta.get("0008|0060"),
         meta=meta,
         orientation=orientation,
         rescale_applied=_has_rescale(meta),
     )
+
+
+def _to_grayscale(array: np.ndarray, components: int) -> np.ndarray:
+    """Collapse a trailing colour/vector axis to a single value per voxel.
+
+    Three- and four-channel images (RGB, RGBA) use the standard luminance
+    weights, which preserve the contrast radiologists expect. Other vector
+    images are reduced by magnitude, the usual scalar summary of a vector
+    field.
+    """
+    if components in (3, 4):
+        rgb = array[..., :3].astype(np.float32)
+        weights = np.array([0.299, 0.587, 0.114], dtype=np.float32)
+        return rgb @ weights
+    return np.sqrt(np.sum(array.astype(np.float32) ** 2, axis=-1))
 
 
 def _normalise(array: np.ndarray) -> tuple[np.ndarray, float, float]:
@@ -308,6 +343,8 @@ def _apply_slice_spacing(image: sitk.Image, meta: dict[str, str]) -> sitk.Image:
     squashes coronal and sagittal reconstructions. The value is set *before*
     reorientation so the orienter permutes it along with the axes.
     """
+    if image.GetDimension() != 3:
+        return image  # a 4-D series is rejected later, with a readable message
     if image.GetSize()[2] <= 1:
         return image
 

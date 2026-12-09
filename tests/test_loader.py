@@ -9,6 +9,7 @@ from __future__ import annotations
 import nibabel as nib
 import numpy as np
 import pytest
+import SimpleITK as sitk
 from pydicom.dataset import FileDataset, FileMetaDataset
 from pydicom.uid import ExplicitVRLittleEndian, generate_uid
 
@@ -124,6 +125,38 @@ def test_load_nifti_corrupt_file_raises_value_error(tmp_path):
 
     with pytest.raises(ValueError):
         load_nifti(bad)
+
+
+def test_load_nifti_rejects_a_time_series(tmp_path):
+    """A 4-D NIfTI has no single volume to show; fail with a readable message."""
+    path = tmp_path / "series.nii.gz"
+    nib.save(
+        nib.Nifti1Image(np.zeros((4, 3, 2, 5), np.int16), np.eye(4)),
+        str(path),
+    )
+
+    with pytest.raises(ValueError, match="3-D volume"):
+        load_nifti(path)
+
+
+def test_guess_loader_collapses_colour_to_one_channel(tmp_path):
+    """Palette-colour DICOM (ultrasound) arrives as (Z, Y, X, 3).
+
+    The viewer indexes exactly three axes, so the loader must reduce the colour
+    channels to one value per voxel instead of handing it a 4-D array.
+    """
+    channels = []
+    for value in (10, 20, 30):
+        channel = sitk.Image(6, 5, 2, sitk.sitkUInt8)
+        channel += value
+        channels.append(channel)
+    path = tmp_path / "colour.mha"
+    sitk.WriteImage(sitk.Compose(channels), str(path))
+
+    volume = guess_loader(path)
+
+    assert volume.data.shape == (2, 5, 6)
+    assert 10.0 <= volume.raw_min <= volume.raw_max <= 30.0
 
 
 # ---------------------------------------------------------------------------
