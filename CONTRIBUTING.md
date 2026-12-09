@@ -17,7 +17,8 @@ pip install -r requirements-dev.txt
 
 - Create a branch per change.
 - Keep pull requests focused and small.
-- Update docs when behavior changes.
+- Update `docs/api/` when a public function changes; the guides live on the
+  portfolio site.
 
 ## Quality checks
 

@@ -2,15 +2,19 @@ venv/
 __pycache__/
 *.pyc
 *.pyo
+
+# Imaging data stays out of the repository; samples/ is the only exception.
 *.nii
 *.nii.gz
 *.dcm
-# The only DICOM allowed in the repo: the synthetic demo written by
-# tools/make_sample_ct.py. Real patient data stays out.
 !samples/*.dcm
+!samples/*.nii.gz
+
+# Local test downloads. web/README.md lists where to get public studies.
+Dataset/
+
 *.DS_Store
 .pytest_cache/
 dist/
 build/
 *.egg-info/
-site/

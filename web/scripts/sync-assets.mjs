@@ -35,7 +35,7 @@ const pipelines = [
 /** [source in the Python project, name on the site] */
 const samples = [
   [resolve(project, "samples", "sample_ct_head.dcm"), "sample_ct_head.dcm"],
-  [resolve(project, "Dataset", "sub-0003_T1w.nii.gz"), "sub-0003_T1w.nii.gz"],
+  [resolve(project, "samples", "sub-0003_T1w.nii.gz"), "sub-0003_T1w.nii.gz"],
 ];
 
 await rm(pipelinesOut, { recursive: true, force: true });
